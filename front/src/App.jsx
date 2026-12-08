@@ -35,6 +35,7 @@ function App() {
         <Route path="/team/:id" element={<TeamPage />} />
         <Route path="/player/:id" element={<PlayerPage />} />
         <Route path="/judge" element={<JudgePanel />} />
+        <Route path="/register" element={<Register />} />
 
         <Route element={<LayoutWithHeader />}>
           <Route path="/" element={<Home />} />
