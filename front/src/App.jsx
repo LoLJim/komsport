@@ -11,6 +11,7 @@ import Events from './pages/Events';
 import TeamPage from './pages/TeamPage';
 import PlayerPage from './pages/PlayerPage';
 import JudgePanel from './pages/JudgePanel';
+import Register from './pages/Register';
 
 function LayoutWithHeader() {
   return (
