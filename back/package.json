@@ -1,0 +1,21 @@
+{
+  "name": "sports-backend",
+  "version": "1.0.0",
+  "description": "API for Sports System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node swagger_gen.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "sequelize": "^6.35.1",
+    "pg": "^8.11.3",
+    "pg-hstore": "^2.3.4",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "swagger-jsdoc": "^6.2.8",
+    "swagger-ui-express": "^5.0.0",
+    "swagger-autogen": "^2.23.7"
+  }
+}

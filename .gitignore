@@ -1,0 +1,52 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+
+# Зависимости Node.js
+node_modules/
+npm-debug.log
+yarn-debug.log
+yarn-error.log
+
+# Сборка фронтенда (создается при билде)
+front/dist/
+front/build/
+
+# Файлы окружения (секреты)
+.env
+.env.local
+.env.*.local
+
+# Логи Docker и системы
+*.log
+.DS_Store
+Thumbs.db
+
+# Данные базы данных (локальный том)
+postgres_data/
+
+# Настройки редакторов
+.vscode/
+.idea/
