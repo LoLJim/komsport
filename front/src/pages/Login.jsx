@@ -19,22 +19,24 @@ export default function Login() {
     setLoading(true);   // Включаем индикатор загрузки
 
     try {
-      // Отправляем данные на бэкенд
       const response = await login(email, password);
       
       console.log('Успешный вход:', response.user);
       
-      // Сохраняем данные пользователя (например, в localStorage)
       localStorage.setItem('user', JSON.stringify(response.user));
       
-      // Перенаправляем в личный кабинет (или на главную)
-      navigate('/profile'); 
+      if (response.user.Роль === 'Администратор') {
+        navigate('/admin'); // Если админ — идем в админку
+      } else if (response.user.Роль === 'Судья') {
+        navigate('/judge'); // Если судья — на страницу судьи
+      } else {
+        navigate('/profile'); // Все остальные (участники, тренеры) — в профиль
+      }
       
     } catch (err) {
-      // Если бэкенд вернул ошибку (неверный пароль и т.д.)
       setError(err.message);
     } finally {
-      setLoading(false); // Выключаем индикатор загрузки в любом случае
+      setLoading(false);
     }
   };
 
