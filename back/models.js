@@ -1,6 +1,5 @@
 const { Sequelize, DataTypes } = require('sequelize');
 
-// Подключение к БД (берем данные из переменных окружения Docker)
 const sequelize = new Sequelize(
     process.env.DB_NAME, 
     process.env.DB_USER, 
@@ -8,88 +7,88 @@ const sequelize = new Sequelize(
     {
         host: process.env.DB_HOST,
         dialect: 'postgres',
-        logging: false, // Отключаем логи SQL для чистоты консоли
+        logging: false,
         define: {
-            timestamps: false, // У нас нет полей createdAt/updatedAt
+            timestamps: false,
             underscored: true,
-            freezeTableName: true // Запрещаем Sequelize менять названия таблиц (например, Пользователь -> Пользовательs)
+            freezeTableName: true
         }
     }
 );
 
-// --- МОДЕЛИ (Соответствуют нашему init.sql) ---
+// --- МОДЕЛИ ---
 
 const Пользователь = sequelize.define('Пользователь', {
-    id_Пользователя: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    Логин: { type: DataTypes.STRING, unique: true, allowNull: false },
-    Пароль: { type: DataTypes.STRING, allowNull: false },
-    Фамилия: { type: DataTypes.STRING, allowNull: false },
-    Имя: { type: DataTypes.STRING, allowNull: false },
-    Отчество: DataTypes.STRING,
-    Email: { type: DataTypes.STRING, allowNull: false },
-    Email_Подтвержден: { type: DataTypes.BOOLEAN, defaultValue: false },
-    Роль: { type: DataTypes.STRING, validate: { isIn: [['Администратор', 'Судья', 'Тренер', 'Участник']] } },
-    Статус_пользователя: { type: DataTypes.STRING, defaultValue: 'Активен' },
-    Дата_регистрации: { type: DataTypes.DATEONLY, defaultValue: DataTypes.NOW }
+    id_Пользователя: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Пользователя' },
+    Логин: { type: DataTypes.STRING, unique: true, allowNull: false, field: 'Логин' },
+    Пароль: { type: DataTypes.STRING, allowNull: false, field: 'Пароль' },
+    Фамилия: { type: DataTypes.STRING, allowNull: false, field: 'Фамилия' },
+    Имя: { type: DataTypes.STRING, allowNull: false, field: 'Имя' },
+    Отчество: { type: DataTypes.STRING, field: 'Отчество' },
+    Email: { type: DataTypes.STRING, allowNull: false, field: 'email' }, // В базе email строчными
+    Email_Подтвержден: { type: DataTypes.BOOLEAN, defaultValue: false, field: 'email_Подтвержден' },
+    Роль: { type: DataTypes.STRING, validate: { isIn: [['Администратор', 'Судья', 'Тренер', 'Участник']] }, field: 'Роль' },
+    Статус_пользователя: { type: DataTypes.STRING, defaultValue: 'Активен', field: 'Статус_пользователя' },
+    Дата_регистрации: { type: DataTypes.DATEONLY, defaultValue: DataTypes.NOW, field: 'Дата_регистрации' }
 }, { tableName: 'Пользователь' });
 
 const Участник = sequelize.define('Участник', {
-    id_Участника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    id_Пользователя: { type: DataTypes.INTEGER, unique: true },
-    id_Вида_Спорта: DataTypes.INTEGER,
-    Спортивный_разряд: DataTypes.STRING,
-    Дата_регистрации: DataTypes.DATEONLY,
-    Рост: DataTypes.INTEGER,
-    Вес: DataTypes.INTEGER,
-    Возраст: DataTypes.INTEGER,
-    Весовая_категория: DataTypes.STRING,
-    id_Тренера: DataTypes.INTEGER
+    id_Участника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Участника' },
+    id_Пользователя: { type: DataTypes.INTEGER, unique: true, field: 'id_Пользователя' },
+    id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
+    Спортивный_разряд: { type: DataTypes.STRING, field: 'Спортивный_разряд' },
+    Дата_регистрации: { type: DataTypes.DATEONLY, field: 'Дата_регистрации' },
+    Рост: { type: DataTypes.INTEGER, field: 'Рост' },
+    Вес: { type: DataTypes.INTEGER, field: 'Вес' },
+    Возраст: { type: DataTypes.INTEGER, field: 'Возраст' },
+    Весовая_категория: { type: DataTypes.STRING, field: 'Весовая_категория' },
+    id_Тренера: { type: DataTypes.INTEGER, field: 'id_Тренера' }
 }, { tableName: 'Участник' });
 
 const Команда = sequelize.define('Команда', {
-    id_Команды: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    Название: { type: DataTypes.STRING, allowNull: false },
-    id_Вида_Спорта: DataTypes.INTEGER,
-    id_Тренера: DataTypes.INTEGER
+    id_Команды: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Команды' },
+    Название: { type: DataTypes.STRING, allowNull: false, field: 'Название' },
+    id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
+    id_Тренера: { type: DataTypes.INTEGER, field: 'id_Тренера' }
 }, { tableName: 'Команда' });
 
 const Соревнование = sequelize.define('Соревнование', {
-    id_Соревнования: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    Название: { type: DataTypes.STRING, allowNull: false },
-    Инициатор: DataTypes.STRING,
-    Описание: DataTypes.TEXT,
-    Место_проведения: DataTypes.STRING,
-    Адрес: DataTypes.STRING,
-    id_Типа_Соревнования: DataTypes.INTEGER,
-    id_Вида_Спорта: DataTypes.INTEGER,
-    Максимальное_количество_участников: DataTypes.INTEGER,
-    Дата_проведения: DataTypes.DATEONLY,
-    id_Судьи: DataTypes.INTEGER
+    id_Соревнования: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Соревнования' },
+    Название: { type: DataTypes.STRING, allowNull: false, field: 'Название' },
+    Инициатор: { type: DataTypes.STRING, field: 'Инициатор' },
+    Описание: { type: DataTypes.TEXT, field: 'Описание' },
+    Место_проведения: { type: DataTypes.STRING, field: 'Место_проведения' },
+    Адрес: { type: DataTypes.STRING, field: 'Адрес' },
+    id_Типа_Соревнования: { type: DataTypes.INTEGER, field: 'id_Типа_Соревнования' },
+    id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
+    Максимальное_количество_участников: { type: DataTypes.INTEGER, field: 'Максимальное_количество_участников' },
+    Дата_проведения: { type: DataTypes.DATEONLY, field: 'Дата_проведения' },
+    id_Судьи: { type: DataTypes.INTEGER, field: 'id_Судьи' }
 }, { tableName: 'Соревнование' });
 
 const Турнирная_Сетка = sequelize.define('Турнирная_Сетка', {
-    id_Сетки: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    id_Соревнования: DataTypes.INTEGER,
-    Уровень_вложенности: DataTypes.INTEGER,
-    id_Родительской_Сетки: DataTypes.INTEGER,
-    Название_этапа: DataTypes.STRING
+    id_Сетки: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Сетки' },
+    id_Соревнования: { type: DataTypes.INTEGER, field: 'id_Соревнования' },
+    Уровень_вложенности: { type: DataTypes.INTEGER, field: 'Уровень_вложенности' },
+    id_Родительской_Сетки: { type: DataTypes.INTEGER, field: 'id_Родительской_Сетки' },
+    Название_этапа: { type: DataTypes.STRING, field: 'Название_этапа' }
 }, { tableName: 'Турнирная_Сетка' });
 
 const Таблица_Участников = sequelize.define('Таблица_Участников', {
-    id_ТаблицаУчастника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    id_Участника: DataTypes.INTEGER,
-    Очки_участника: DataTypes.INTEGER,
-    Номер_места_участника: DataTypes.INTEGER
+    id_ТаблицаУчастника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_ТаблицаУчастника' },
+    id_Участника: { type: DataTypes.INTEGER, field: 'id_Участника' },
+    Очки_участника: { type: DataTypes.INTEGER, field: 'Очки_участника' },
+    Номер_места_участника: { type: DataTypes.INTEGER, field: 'Номер_места_участника' }
 }, { tableName: 'Таблица_Участников' });
 
 const Таблица_Команд = sequelize.define('Таблица_Команд', {
-    id_ТаблицаКоманды: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-    id_Команды: DataTypes.INTEGER,
-    Очки_команды: DataTypes.INTEGER,
-    Номер_места_команды: DataTypes.INTEGER
+    id_ТаблицаКоманды: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_ТаблицаКоманды' },
+    id_Команды: { type: DataTypes.INTEGER, field: 'id_Команды' },
+    Очки_команды: { type: DataTypes.INTEGER, field: 'Очки_команды' },
+    Номер_места_команды: { type: DataTypes.INTEGER, field: 'Номер_места_команды' }
 }, { tableName: 'Таблица_Команд' });
 
-// Связи для JOIN-запросов
+// Связи
 Пользователь.hasOne(Участник, { foreignKey: 'id_Пользователя' });
 Участник.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
 
