@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
+import { getEvents, createTournament } from '../api';
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -17,6 +18,7 @@ export default function AdminPanel() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const [userSearch, setUserSearch] = useState('');
   const [judgeSearch, setJudgeSearch] = useState('');
@@ -24,14 +26,33 @@ export default function AdminPanel() {
 
   const stats = { users: 1247, activeTournaments: 8, matchesToday: 12, judges: 24 };
 
-  const [tournaments, setTournaments] = useState(() => {
-    const saved = localStorage.getItem('adminTournaments');
-    return saved ? JSON.parse(saved) : [];
-  });
+  const [tournaments, setTournaments] = useState([]);
 
+  // Загрузка турниров с бэкенда
   useEffect(() => {
-    localStorage.setItem('adminTournaments', JSON.stringify(tournaments));
-  }, [tournaments]);
+    const fetchTournaments = async () => {
+      try {
+        const data = await getEvents();
+        const formatted = data.map(t => ({
+          id: t.id_Соревнования,
+          title: t.Название,
+          sport: 'Футбол', 
+          startDate: t.Дата_проведения,
+          endDate: t.Дата_проведения,
+          status: 'Скоро', 
+          participants: t.Максимальное_количество_участников || 0,
+          location: t.Адрес || t.Место_проведения || 'Не указано',
+          image: ''
+        }));
+        setTournaments(formatted);
+      } catch (err) {
+        console.error('Ошибка загрузки турниров:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchTournaments();
+  }, []);
 
   useEffect(() => {
     if (isModalOpen) {
@@ -81,50 +102,54 @@ export default function AdminPanel() {
     }
   };
 
-  const handleSaveTournament = (e) => {
+  const handleSaveTournament = async (e) => {
     e.preventDefault();
     const form = e.target;
     
+    // Собираем данные для бэкенда
     const tourData = {
       title: form.title.value,
-      sport: form.sport.value,
-      ageCategory: form.age.value,
-      inclusive: form.inclusive.value,
-      startDate: form.startDate.value || 'Дата не указана',
-      endDate: form.endDate.value || form.startDate.value || 'Дата не указана',
-      location: form.location.value,
-      participants: Number(form.participants.value) || 0,
-      status: form.status.value || 'Скоро',
-      image: imagePreview || ''
+      date: form.startDate.value || '2025-01-01',
+      address: form.location.value || 'Не указано',
+      maxParticipants: Number(form.participants.value) || 0,
+      judgeId: 1, 
+      sportTypeId: 1 
     };
 
-    let updatedTournaments;
-
-    if (editingTournament) {
-      updatedTournaments = tournaments.map(t => 
-        t.id === editingTournament.id ? { ...t, ...tourData } : t
-      );
-    } else {
-      const newTour = { id: Date.now(), ...tourData };
-      updatedTournaments = [newTour, ...tournaments];
+    try {
+      await createTournament(tourData);
+      
+      // Обновляем список после создания
+      const data = await getEvents();
+      const formatted = data.map(t => ({
+        id: t.id_Соревнования,
+        title: t.Название,
+        sport: 'Футбол', 
+        startDate: t.Дата_проведения,
+        endDate: t.Дата_проведения,
+        status: 'Скоро', 
+        participants: t.Максимальное_количество_участников || 0,
+        location: t.Адрес || t.Место_проведения || 'Не указано',
+        image: ''
+      }));
+      setTournaments(formatted);
+      
+      setIsModalOpen(false);
+      setEditingTournament(null);
+      setImagePreview(null);
+      alert('Турнир успешно создан!');
+    } catch (err) {
+      alert('Ошибка при создании турнира: ' + err.message);
     }
-
-    setTournaments(updatedTournaments);
-    localStorage.setItem('adminTournaments', JSON.stringify(updatedTournaments));
-    
-    setIsModalOpen(false);
-    setEditingTournament(null);
-    setImagePreview(null);
-    
-    // Никакого navigate() здесь нет! Мы остаемся на текущей вкладке.
   };
 
+  // ЗАГЛУШКИ ДЛЯ КНОПОК
   const handleDeleteTournament = (id) => {
-    if (window.confirm('Удалить турнир?')) {
-      const updated = tournaments.filter(t => t.id !== id);
-      setTournaments(updated);
-      localStorage.setItem('adminTournaments', JSON.stringify(updated));
-    }
+    alert('Удаление турниров пока не реализовано на сервере.');
+  };
+
+  const handleEditClick = (tournament) => {
+    openEditModal(tournament);
   };
 
   const getStatusColor = (status) => {
@@ -221,31 +246,37 @@ export default function AdminPanel() {
                   </button>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-gray-200 text-sm text-gray-500">
-                        <th className="pb-3 font-medium">Название</th>
-                        <th className="pb-3 font-medium">Даты</th>
-                        <th className="pb-3 font-medium">Статус</th>
-                        <th className="pb-3 font-medium">Участников</th>
-                        <th className="pb-3 font-medium text-right">Действия</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tournaments.map((t) => (
-                        <tr key={t.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
-                          <td className="py-4 font-medium text-gray-900">{t.title}</td>
-                          <td className="py-4 text-sm text-gray-500">{t.startDate} — {t.endDate}</td>
-                          <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
-                          <td className="py-4 text-sm text-gray-900">{t.participants}</td>
-                          <td className="py-4 text-right">
-                            <button onClick={() => openEditModal(t)} className="text-blue-500 hover:text-blue-700 mr-3" title="Редактировать">✏️</button>
-                            <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-700" title="Удалить">🗑️</button>
-                          </td>
+                  {loading ? (
+                    <p className="text-center py-4 text-gray-500">Загрузка турниров...</p>
+                  ) : (
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-gray-200 text-sm text-gray-500">
+                          <th className="pb-3 font-medium">Название</th>
+                          <th className="pb-3 font-medium">Даты</th>
+                          <th className="pb-3 font-medium">Статус</th>
+                          <th className="pb-3 font-medium">Участников</th>
+                          <th className="pb-3 font-medium text-right">Действия</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {tournaments.map((t) => (
+                          <tr key={t.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
+                            <td className="py-4 font-medium text-gray-900">{t.title}</td>
+                            <td className="py-4 text-sm text-gray-500">{t.startDate}</td>
+                            <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
+                            <td className="py-4 text-sm text-gray-900">{t.participants}</td>
+                            <td className="py-4 text-right">
+                              {/* Кнопка Редактировать (заглушка) */}
+                              <button onClick={() => handleEditClick(t)} className="text-blue-500 hover:text-blue-700 mr-3" title="Редактировать">✏️</button>
+                              {/* Кнопка Удалить (заглушка) */}
+                              <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-700" title="Удалить">🗑️</button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               </div>
             </div>
