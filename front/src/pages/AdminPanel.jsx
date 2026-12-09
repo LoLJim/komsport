@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getEvents, createTournament } from '../api';
+import AccountSettings from '../components/AccountSettings';
+import { getEvents, createTournament } from '../api'; // <-- Наш API
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -9,6 +10,16 @@ export default function AdminPanel() {
   const [activeTab, setActiveTab] = useState(() => {
     return localStorage.getItem('adminActiveTab') || 'dashboard';
   });
+
+  // Стейт для настроек админа (из вашего файла)
+  const [adminName, setAdminName] = useState({ firstName: 'Администратор', lastName: '' });
+
+  useEffect(() => {
+    const savedProfile = localStorage.getItem('adminProfile');
+    if (savedProfile) {
+      setAdminName(JSON.parse(savedProfile));
+    }
+  }, []);
 
   const changeTab = (tabId) => {
     setActiveTab(tabId);
@@ -26,31 +37,34 @@ export default function AdminPanel() {
 
   const stats = { users: 1247, activeTournaments: 8, matchesToday: 12, judges: 24 };
 
+  // Стейт турниров (загружаем с бэкенда)
   const [tournaments, setTournaments] = useState([]);
 
-  // Загрузка турниров с бэкенда
+  // ФУНКЦИЯ ЗАГРУЗКИ ТУРНИРОВ (общая для загрузки и обновления)
+  const fetchTournaments = async () => {
+    try {
+      const data = await getEvents();
+      const formatted = data.map(t => ({
+        id: t.id_Соревнования,
+        title: t.Название,
+        sport: 'Футбол', 
+        startDate: t.Дата_проведения,
+        endDate: t.Дата_проведения,
+        status: 'Скоро', 
+        participants: t.Максимальное_количество_участников || 0,
+        location: t.Адрес || t.Место_проведения || 'Не указано',
+        description: t.Описание || '',
+        image: ''
+      }));
+      setTournaments(formatted);
+    } catch (err) {
+      console.error('Ошибка загрузки турниров:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchTournaments = async () => {
-      try {
-        const data = await getEvents();
-        const formatted = data.map(t => ({
-          id: t.id_Соревнования,
-          title: t.Название,
-          sport: 'Футбол', 
-          startDate: t.Дата_проведения,
-          endDate: t.Дата_проведения,
-          status: 'Скоро', 
-          participants: t.Максимальное_количество_участников || 0,
-          location: t.Адрес || t.Место_проведения || 'Не указано',
-          image: ''
-        }));
-        setTournaments(formatted);
-      } catch (err) {
-        console.error('Ошибка загрузки турниров:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchTournaments();
   }, []);
 
@@ -63,6 +77,7 @@ export default function AdminPanel() {
     return () => { document.body.style.overflow = 'unset'; };
   }, [isModalOpen]);
 
+  // Демо-данные для вкладок (оставлены как в вашем файле)
   const users = [
     { id: 1, name: 'Иван Петров', email: 'ivan@mail.ru', role: 'Участник', status: 'Активен' },
     { id: 2, name: 'Сергей Кузнецов', email: 'sergey@mail.ru', role: 'Капитан', status: 'Активен' },
@@ -70,13 +85,13 @@ export default function AdminPanel() {
   ];
 
   const judges = [
-    { id: 1, name: 'Алексей Иванов', category: 'Высшая', matches: 45 },
-    { id: 2, name: 'Мария Смирнова', category: 'Первая', matches: 32 },
+    { id: 1, name: 'Алексей Иванов', category: 'Высшая', matches: 45, experience: '10 лет', restrictions: 'Нет' },
+    { id: 2, name: 'Мария Смирнова', category: 'Первая', matches: 32, experience: '5 лет', restrictions: 'Аллергия' },
   ];
 
   const teams = [
-    { id: 1, name: 'Спартак-Арена', city: 'Москва', players: 5 },
-    { id: 2, name: 'Динамо', city: 'Москва', players: 12 },
+    { id: 1, name: 'Спартак-Арена', city: 'Москва', players: 5, coach: 'Олег Иванов', sport: 'Футбол' },
+    { id: 2, name: 'Динамо', city: 'Москва', players: 12, coach: 'Сергей Смирнов', sport: 'Баскетбол' },
   ];
 
   const openCreateModal = () => {
@@ -102,37 +117,26 @@ export default function AdminPanel() {
     }
   };
 
+  // СОХРАНЕНИЕ ЧЕРЕЗ API
   const handleSaveTournament = async (e) => {
     e.preventDefault();
     const form = e.target;
     
-    // Собираем данные для бэкенда
+    // Собираем данные из формы под формат бэкенда
     const tourData = {
       title: form.title.value,
       date: form.startDate.value || '2025-01-01',
       address: form.location.value || 'Не указано',
-      maxParticipants: Number(form.participants.value) || 0,
-      judgeId: 1, 
-      sportTypeId: 1 
+      maxParticipants: Number(form.maxTeams.value) || 0, // Берем из поля maxTeams, как в вашем файле
+      judgeId: form.judgeId.value ? Number(form.judgeId.value) : 1, 
+      sportTypeId: 1 // Заглушка (ID вида спорта)
     };
 
     try {
       await createTournament(tourData);
       
-      // Обновляем список после создания
-      const data = await getEvents();
-      const formatted = data.map(t => ({
-        id: t.id_Соревнования,
-        title: t.Название,
-        sport: 'Футбол', 
-        startDate: t.Дата_проведения,
-        endDate: t.Дата_проведения,
-        status: 'Скоро', 
-        participants: t.Максимальное_количество_участников || 0,
-        location: t.Адрес || t.Место_проведения || 'Не указано',
-        image: ''
-      }));
-      setTournaments(formatted);
+      // Обновляем список турниров после успешного создания
+      await fetchTournaments();
       
       setIsModalOpen(false);
       setEditingTournament(null);
@@ -146,10 +150,6 @@ export default function AdminPanel() {
   // ЗАГЛУШКИ ДЛЯ КНОПОК
   const handleDeleteTournament = (id) => {
     alert('Удаление турниров пока не реализовано на сервере.');
-  };
-
-  const handleEditClick = (tournament) => {
-    openEditModal(tournament);
   };
 
   const getStatusColor = (status) => {
@@ -185,9 +185,13 @@ export default function AdminPanel() {
 
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
-              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">АД</div>
+              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">
+                {adminName.firstName?.[0] || 'А'}{adminName.lastName?.[0] || 'Д'}
+              </div>
               <div>
-                <h3 className="font-semibold text-gray-900 text-sm">Администратор</h3>
+                <h3 className="font-semibold text-gray-900 text-sm">
+                  {adminName.firstName} {adminName.lastName}
+                </h3>
                 <p className="text-xs text-gray-500">Полный доступ</p>
               </div>
             </div>
@@ -255,7 +259,7 @@ export default function AdminPanel() {
                           <th className="pb-3 font-medium">Название</th>
                           <th className="pb-3 font-medium">Даты</th>
                           <th className="pb-3 font-medium">Статус</th>
-                          <th className="pb-3 font-medium">Участников</th>
+                          <th className="pb-3 font-medium">Макс. команд</th>
                           <th className="pb-3 font-medium text-right">Действия</th>
                         </tr>
                       </thead>
@@ -263,13 +267,11 @@ export default function AdminPanel() {
                         {tournaments.map((t) => (
                           <tr key={t.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
                             <td className="py-4 font-medium text-gray-900">{t.title}</td>
-                            <td className="py-4 text-sm text-gray-500">{t.startDate}</td>
+                            <td className="py-4 text-sm text-gray-500">{t.startDate} — {t.endDate}</td>
                             <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
                             <td className="py-4 text-sm text-gray-900">{t.participants}</td>
                             <td className="py-4 text-right">
-                              {/* Кнопка Редактировать (заглушка) */}
-                              <button onClick={() => handleEditClick(t)} className="text-blue-500 hover:text-blue-700 mr-3" title="Редактировать">✏️</button>
-                              {/* Кнопка Удалить (заглушка) */}
+                              <button onClick={() => openEditModal(t)} className="text-blue-500 hover:text-blue-700 mr-3" title="Редактировать">✏️</button>
                               <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-700" title="Удалить">🗑️</button>
                             </td>
                           </tr>
@@ -363,7 +365,8 @@ export default function AdminPanel() {
                       <tr className="border-b border-gray-200 text-sm text-gray-500">
                         <th className="pb-3 font-medium">Имя</th>
                         <th className="pb-3 font-medium">Категория</th>
-                        <th className="pb-3 font-medium">Матчей</th>
+                        <th className="pb-3 font-medium">Стаж</th>
+                        <th className="pb-3 font-medium">Ограничения</th>
                         <th className="pb-3 font-medium text-right">Действия</th>
                       </tr>
                     </thead>
@@ -372,7 +375,8 @@ export default function AdminPanel() {
                         <tr key={j.id} className="border-b border-gray-100 last:border-0">
                           <td className="py-4 font-medium text-gray-900">{j.name}</td>
                           <td className="py-4 text-sm text-gray-600">{j.category}</td>
-                          <td className="py-4 text-sm text-gray-600">{j.matches}</td>
+                          <td className="py-4 text-sm text-gray-600">{j.experience}</td>
+                          <td className="py-4 text-sm text-gray-600">{j.restrictions}</td>
                           <td className="py-4 text-right">
                             <button className="px-3 py-1 text-xs font-medium text-blue-600 bg-blue-50 rounded hover:bg-blue-100 mr-2">Назначить</button>
                             <button className="px-3 py-1 text-xs font-medium text-red-600 bg-red-50 rounded hover:bg-red-100">Удалить</button>
@@ -403,8 +407,8 @@ export default function AdminPanel() {
                       className="bg-gray-50 border border-gray-200 rounded-xl p-5 cursor-pointer hover:border-blue-300 hover:shadow-md transition-all"
                     >
                       <h3 className="font-bold text-gray-900 text-lg mb-1">{team.name}</h3>
-                      <p className="text-sm text-gray-500 mb-3">{team.city}</p>
-                      <div className="text-xs text-gray-400">Игроков в составе: {team.players}</div>
+                      <p className="text-sm text-gray-500 mb-3">{team.city} • {team.sport}</p>
+                      <div className="text-xs text-gray-400">Тренер: {team.coach}</div>
                     </div>
                   ))}
                 </div>
@@ -413,10 +417,10 @@ export default function AdminPanel() {
           )}
 
           {activeTab === 'settings' && (
-             <div className="text-center py-20 bg-white rounded-xl border border-gray-200 shadow-sm">
-               <h2 className="text-2xl font-bold text-gray-900 mb-2">Страница в разработке</h2>
-               <p className="text-gray-500">Настройки администратора появятся в ближайшем обновлении.</p>
-             </div>
+            <AccountSettings 
+              role="admin" 
+              onSave={(data) => setAdminName(data)} 
+            />
           )}
 
         </div>
@@ -432,6 +436,7 @@ export default function AdminPanel() {
             
             <form onSubmit={handleSaveTournament} className="space-y-4">
               
+              {/* Обложка */}
               <div>
                 <label className="block mb-1 text-sm font-medium text-gray-700">Обложка мероприятия</label>
                 <div className="flex items-center gap-4">
@@ -449,11 +454,19 @@ export default function AdminPanel() {
                 </div>
               </div>
 
+              {/* Название */}
               <div>
                 <label className="block mb-1 text-sm font-medium text-gray-700">Название турнира</label>
                 <input name="title" required type="text" defaultValue={editingTournament?.title || ''} placeholder="Например, Кубок города" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
               </div>
               
+              {/* Описание */}
+              <div>
+                <label className="block mb-1 text-sm font-medium text-gray-700">Описание</label>
+                <textarea name="description" defaultValue={editingTournament?.description || ''} placeholder="Краткое описание турнира" rows="3" className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500"></textarea>
+              </div>
+
+              {/* Вид спорта и Возраст */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>
@@ -474,6 +487,26 @@ export default function AdminPanel() {
                 </div>
               </div>
 
+              {/* Судья и Тип соревнования */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Судья</label>
+                  <select name="judgeId" defaultValue={editingTournament?.judgeId || ''} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option value="1">Алексей Иванов</option>
+                    <option value="2">Мария Смирнова</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Тип соревнования</label>
+                  <select name="type" defaultValue={editingTournament?.type || 'Чемпионат'} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option>Чемпионат</option>
+                    <option>Кубок</option>
+                    <option>Турнир</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Инклюзивность и Статус */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block mb-1 text-sm font-medium text-gray-700">Инклюзивность</label>
@@ -492,6 +525,7 @@ export default function AdminPanel() {
                 </div>
               </div>
 
+              {/* Даты */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block mb-1 text-sm font-medium text-gray-700">Дата начала</label>
@@ -503,10 +537,17 @@ export default function AdminPanel() {
                 </div>
               </div>
 
+              {/* Время */}
+              <div>
+                <label className="block mb-1 text-sm font-medium text-gray-700">Время</label>
+                <input name="time" type="time" defaultValue={editingTournament?.time || ''} className="w-full px-3 py-2 border rounded-lg" />
+              </div>
+
+              {/* Участники и Место */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block mb-1 text-sm font-medium text-gray-700">Кол-во участников</label>
-                  <input name="participants" type="number" defaultValue={editingTournament?.participants || 0} placeholder="0" className="w-full px-3 py-2 border rounded-lg" />
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Макс. участников</label>
+                  <input name="maxTeams" type="number" defaultValue={editingTournament?.participants || 0} placeholder="0" className="w-full px-3 py-2 border rounded-lg" />
                 </div>
                 <div>
                   <label className="block mb-1 text-sm font-medium text-gray-700">Место проведения</label>
