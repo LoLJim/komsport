@@ -96,6 +96,31 @@ const Таблица_Команд = sequelize.define('Таблица_Коман�
 Соревнование.hasMany(Турнирная_Сетка, { foreignKey: 'id_Соревнования' });
 Турнирная_Сетка.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
 
+const Судья = sequelize.define('Судья', {
+    id_Судьи: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Судьи' },
+    id_Пользователя: { type: DataTypes.INTEGER, unique: true, field: 'id_Пользователя' },
+    Возраст: { type: DataTypes.INTEGER, field: 'Возраст' },
+    Организация: { type: DataTypes.STRING, field: 'Организация' },
+    id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' }
+}, { tableName: 'Судья' });
+
+// Связующая таблица для записи на турниры
+const Участник_в_соревновании = sequelize.define('Участник_в_соревновании', {
+    id_Участника: { 
+        type: DataTypes.INTEGER, 
+        primaryKey: true,
+        field: 'id_Участника' 
+    },
+    id_Соревнования: { 
+        type: DataTypes.INTEGER, 
+        primaryKey: true,
+        field: 'id_Соревнования' 
+    }
+}, { 
+    tableName: 'Участник_в_соревновании',
+    timestamps: false 
+});
+
 module.exports = {
     sequelize,
     Пользователь,
@@ -104,5 +129,7 @@ module.exports = {
     Соревнование,
     Турнирная_Сетка,
     Таблица_Участников,
-    Таблица_Команд
+    Таблица_Команд,
+    Судья,
+    Участник_в_соревновании
 };
