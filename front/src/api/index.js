@@ -166,3 +166,11 @@ export const updateProfile = async (userId, data) => {
 export const getJudgeMatches = async (judgeId) => {
   return apiRequest(`/judge/${judgeId}/matches`, { method: 'GET' });
 };
+
+// --- ЗАПИСЬ НА ТУРНИР ---
+export const registerForTournament = async (tournamentId, userId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register`, {
+    method: 'POST',
+    body: JSON.stringify({ userId }),
+  });
+};

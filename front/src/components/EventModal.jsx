@@ -1,6 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { registerForTournament } from '../api'; // <-- ИМПОРТ API
 
 export default function EventModal({ event, onClose }) {
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState(null); // Для уведомлений
+
   // Блокировка скролла фона
   useEffect(() => {
     if (event) {
@@ -17,6 +21,31 @@ export default function EventModal({ event, onClose }) {
     if (status === 'Скоро') return 'bg-blue-50 text-blue-600';
     if (status === 'Идет') return 'bg-orange-50 text-orange-600';
     return 'bg-gray-100 text-gray-600';
+  };
+
+  // ФУНКЦИЯ ЗАПИСИ НА ТУРНИР
+  const handleRegister = async () => {
+    // Достаем пользователя из localStorage
+    const savedUser = localStorage.getItem('user');
+    const user = savedUser ? JSON.parse(savedUser) : null;
+
+    if (!user) {
+      setMessage({ type: 'error', text: 'Для подачи заявки нужно войти в систему!' });
+      return;
+    }
+
+    setLoading(true);
+    setMessage(null);
+
+    try {
+      // Вызываем наш API
+      await registerForTournament(event.id, user.id_Пользователя);
+      setMessage({ type: 'success', text: 'Вы успешно записаны на турнир!' });
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -41,7 +70,7 @@ export default function EventModal({ event, onClose }) {
           <div className="grid grid-cols-2 gap-x-6 gap-y-8">
             <div>
               <p className="text-sm text-gray-400 mb-1">Вид спорта</p>
-              <p className="font-semibold text-gray-900">{event.sport}</p>
+              <p className="font-semibold text-gray-900">{event.sport || 'Не указан'}</p>
             </div>
             <div>
               <p className="text-sm text-gray-400 mb-1">Возрастная категория</p>
@@ -57,13 +86,24 @@ export default function EventModal({ event, onClose }) {
             </div>
             <div>
               <p className="text-sm text-gray-400 mb-1">Участников</p>
-              <p className="font-semibold text-gray-900">{event.participants} чел.</p>
+              <p className="font-semibold text-gray-900">{event.participants || 0} чел.</p>
             </div>
             <div>
               <p className="text-sm text-gray-400 mb-1">Инклюзивность</p>
               <p className="font-semibold text-gray-900">{event.inclusive || 'Стандартный'}</p>
             </div>
           </div>
+
+          {/* БЛОК УВЕДОМЛЕНИЙ */}
+          {message && (
+            <div className={`mt-6 p-3 text-sm rounded-lg border ${
+              message.type === 'success' 
+                ? 'bg-green-50 text-green-700 border-green-200' 
+                : 'bg-red-50 text-red-600 border-red-200'
+            }`}>
+              {message.text}
+            </div>
+          )}
         </div>
 
         {/* НИЖНЯЯ ЧАСТЬ (Кнопки) */}
@@ -74,8 +114,15 @@ export default function EventModal({ event, onClose }) {
           >
             Закрыть
           </button>
-          <button className="px-5 py-2.5 font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm">
-            Подать заявку
+          
+          <button 
+            onClick={handleRegister}
+            disabled={loading}
+            className={`px-5 py-2.5 font-medium text-white rounded-lg shadow-sm transition-colors ${
+              loading ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
+            }`}
+          >
+            {loading ? 'Отправка...' : 'Подать заявку'}
           </button>
         </div>
       </div>

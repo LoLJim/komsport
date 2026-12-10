@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { 
     Пользователь, Участник, Команда, Соревнование, 
-    Турнирная_Сетка, Таблица_Команд, Таблица_Участников 
+    Турнирная_Сетка, Таблица_Команд, Таблица_Участников, Участник_в_соревновании
 } = require('./models');
 
 // =====================================================================
@@ -45,25 +45,10 @@ router.post('/login', async (req, res) => {
 router.post('/register', async (req, res) => {
     //  #swagger.tags = ['Auth']
     //  #swagger.summary = 'Регистрация нового пользователя'
-    //  #swagger.description = 'Создание нового аккаунта участника, судьи или тренера.'
-    /*  #swagger.parameters['body'] = {
-            in: 'body',
-            description: 'Данные для регистрации',
-            required: true,
-            schema: {
-                $firstName: 'Иван',
-                $lastName: 'Петров',
-                $email: 'ivan@test.ru',
-                $password: 'secret123',
-                $role: 'Участник'
-            }
-    } */
-    /*  #swagger.responses[201] = { 
-            description: 'Пользователь успешно создан.' 
-    } */
     try {
         const { firstName, lastName, email, password, role } = req.body;
         
+        // 1. Создаем пользователя
         const newUser = await Пользователь.create({
             Имя: firstName,
             Фамилия: lastName,
@@ -72,6 +57,23 @@ router.post('/register', async (req, res) => {
             Роль: role || 'Участник',
             Логин: email.split('@')[0]
         });
+
+        // 2. Если это Участник, создаем для него запись в таблице Участник
+        if (newUser.Роль === 'Участник') {
+            await Участник.create({
+                id_Пользователя: newUser.id_Пользователя,
+                // Остальные поля (рост, вес, возраст) пока пустые, 
+                // пользователь заполнит их в настройках профиля
+            });
+        }
+
+        // 3. Если это Судья, можно тоже создать запись (опционально)
+        if (newUser.Роль === 'Судья') {
+            await Судья.create({
+                id_Пользователя: newUser.id_Пользователя,
+                Организация: 'Не указана'
+            });
+        }
         
         res.status(201).json({ message: 'Пользователь создан', user: newUser });
     } catch (error) {
@@ -425,5 +427,61 @@ router.get('/judge/:judgeId/matches', async (req, res) => {
     }
 });
 
+// =====================================================================
+// 11. ЗАПИСЬ НА СОРЕВНОВАНИЕ
+// =====================================================================
+
+router.post('/tournaments/:id/register', async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Записаться на соревнование'
+    //  #swagger.description = 'Добавляет текущего пользователя (участника) в список участников соревнования.'
+    try {
+        const { id } = req.params; // ID соревнования
+        const { userId } = req.body; // ID пользователя, который записывается
+
+        // 1. Проверяем, существует ли такой турнир
+        const tournament = await Соревнование.findByPk(id);
+        if (!tournament) {
+            return res.status(404).json({ error: 'Соревнование не найдено' });
+        }
+
+        // 2. Проверяем, существует ли такой пользователь
+        const user = await Пользователь.findByPk(userId);
+        if (!user) {
+            return res.status(404).json({ error: 'Пользователь не найден' });
+        }
+
+        // 3. Находим Участника, привязанного к этому пользователю
+        // (В нашей БД участник и пользователь - разные таблицы)
+        const participant = await Участник.findOne({ where: { id_Пользователя: userId } });
+        if (!participant) {
+            return res.status(400).json({ error: 'Вы не зарегистрированы как Участник. Обратитесь к администратору.' });
+        }
+
+        // 4. Проверяем, не записан ли уже этот участник на турнир
+        const existingRegistration = await Участник_в_соревновании.findOne({
+            where: { 
+                id_Участника: participant.id_Участника,
+                id_Соревнования: id 
+            }
+        });
+
+        if (existingRegistration) {
+            return res.status(400).json({ error: 'Вы уже записаны на это соревнование' });
+        }
+
+        // 5. Записываем!
+        await Участник_в_соревновании.create({
+            id_Участника: participant.id_Участника,
+            id_Соревнования: id
+        });
+
+        res.status(201).json({ message: 'Вы успешно записаны на соревнование!' });
+
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: error.message });
+    }
+});
 
 module.exports = router;
