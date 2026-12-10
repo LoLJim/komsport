@@ -28,16 +28,6 @@ export default function Footer() {
                 <li><Link to="/tables" className="transition-colors hover:text-white">Турнирные таблицы</Link></li>
               </ul>
             </div>
-
-            {/* Колонка "Сообщество"*/}
-            <div>
-              <h4 className="mb-4 font-semibold text-white">Сообщество</h4>
-              <ul className="flex flex-col gap-3 text-sm text-gray-400">
-                <li><Link to="/vacancies" className="transition-colors hover:text-white">Вакансии</Link></li>
-                <li><Link to="/partners" className="transition-colors hover:text-white">Партнерам</Link></li>
-                <li><Link to="/help" className="transition-colors hover:text-white">Помощь</Link></li>
-              </ul>
-            </div>
           </div>
         </div>
 
