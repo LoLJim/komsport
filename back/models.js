@@ -96,6 +96,10 @@ const Таблица_Команд = sequelize.define('Таблица_Коман�
 Соревнование.hasMany(Турнирная_Сетка, { foreignKey: 'id_Соревнования' });
 Турнирная_Сетка.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
 
+Пользователь.hasOne(Судья, { foreignKey: 'id_Пользователя' });
+Судья.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
+
+
 const Судья = sequelize.define('Судья', {
     id_Судьи: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Судьи' },
     id_Пользователя: { type: DataTypes.INTEGER, unique: true, field: 'id_Пользователя' },
