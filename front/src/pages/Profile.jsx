@@ -1,25 +1,29 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, getEvents } from '../api'; // <--- ИМПОРТ API
+import { getProfile, updateProfile, getEvents } from '../api'; // <-- Импорт API
 
 export default function Profile() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
 
-  // Данные профиля
+  // Достаем ID пользователя из localStorage (сохранен при входе)
+  const savedUser = localStorage.getItem('user');
+  const user = savedUser ? JSON.parse(savedUser) : null;
+  const userId = user?.id_Пользователя;
+
+  // 1. Основные данные профиля (из БД)
   const [profileData, setProfileData] = useState({
-    firstName: '',
-    lastName: '',
-    role: '',
-    age: '',
-    rank: '',
-    team: '',
-    teamId: null,
-    avatar: '' 
+    firstName: '', lastName: '', role: '', age: '', rank: '', gender: '', height: '', weight: '', team: '', teamId: null, avatar: '' 
   });
 
+  // 2. Черновик для формы настроек
+  const [draftData, setDraftData] = useState({ ...profileData });
+  const [teamInput, setTeamInput] = useState('');
+  const [showTeamSuggestions, setShowTeamSuggestions] = useState(false);
+
+  // Данные для вкладки "Мои турниры" и "Статистика"
   const [myTournaments, setMyTournaments] = useState([]);
   const [myStats, setMyStats] = useState([
     { label: "Игр сыграно", value: 0 },
@@ -28,56 +32,62 @@ export default function Profile() {
     { label: "Наград", value: 0 },
   ]);
 
-  // Загрузка данных при открытии страницы
+  const availableTeams = [
+    { id: 1, name: "Спартак-Арена" },
+    { id: 2, name: "Динамо" },
+    { id: 3, name: "ФК Юность" },
+    { id: 4, name: "Локомотив" },
+    { id: 5, name: "ЦСКА" },
+  ];
+
+  // ЗАГРУЗКА ДАННЫХ ПРИ ОТКРЫТИИ СТРАНИЦЫ
   useEffect(() => {
+    if (!userId) {
+      navigate('/login');
+      return;
+    }
+
     const fetchData = async () => {
       try {
-        // 1. Берем ID пользователя из localStorage (сохранен при логине)
-        const savedUser = localStorage.getItem('user');
-        if (!savedUser) {
-          // Если не залогинен — кидаем на вход
-          navigate('/login');
-          return;
-        }
-        const user = JSON.parse(savedUser);
-
-        // 2. Запрашиваем полный профиль с бэкенда
-        const profileFromDb = await getProfile(user.id_Пользователя);
+        // 1. Загружаем профиль
+        const data = await getProfile(userId);
         
-        // Обновляем стейт данными из БД
-        setProfileData({
-          firstName: profileFromDb.Имя || '',
-          lastName: profileFromDb.Фамилия || '',
-          role: profileFromDb.Роль || '',
-          age: profileFromDb.Участник?.Возраст || '',
-          rank: profileFromDb.Участник?.Спортивный_разряд || '',
-          team: profileFromDb.Участник?.Команда || '', // В БД пока нет прямой связи, берем строку
-          teamId: 1, // Заглушка
+        const formattedData = {
+          firstName: data.Имя || '',
+          lastName: data.Фамилия || '',
+          role: data.Роль || '',
+          age: data.Участник?.Возраст || '',
+          rank: data.Участник?.Спортивный_разряд || '',
+          gender: data.Участник?.Пол || '',
+          height: data.Участник?.Рост || '',
+          weight: data.Участник?.Вес || '',
+          team: data.Участник?.Команда || '',
+          teamId: 1, // Заглушка, пока нет прямой связи в БД
           avatar: ''
-        });
+        };
+        
+        setProfileData(formattedData);
+        setDraftData(formattedData); // Инициализируем черновик
+        setTeamInput(formattedData.team || ''); 
 
-        // 3. Запрашиваем мероприятия (пока все, для демо)
-        const allEvents = await getEvents();
-        // Преобразуем их под формат EventCard
-        const formattedTournaments = allEvents.slice(0, 3).map(event => ({
-          id: event.id_Соревнования,
-          title: event.Название,
+        // 2. Загружаем турниры для блока "Мои турниры"
+        const events = await getEvents();
+        const formattedEvents = events.slice(0, 3).map(e => ({
+          id: e.id_Соревнования, 
+          title: e.Название, 
+          startDate: e.Дата_проведения, 
           status: 'Скоро', 
-          startDate: event.Дата_проведения, 
-          endDate: event.Дата_проведения,
           sport: 'Спорт', 
-          desc: event.Описание,
-          location: event.Адрес || event.Место_проведения
+          location: e.Адрес || 'Не указано'
         }));
-        
-        setMyTournaments(formattedTournaments);
-        
-        // Статистику пока оставляем демо (в БД нет полей для голов/побед)
+        setMyTournaments(formattedEvents);
+
+        // 3. Статистика (пока демо, так как нет агрегации в БД)
         setMyStats([
-          { label: "Игр сыграно", value: 5 }, 
-          { label: "Голов", value: 2 }, 
-          { label: "Побед", value: 3 }, 
-          { label: "Наград", value: 1 },
+          { label: "Игр сыграно", value: 12 }, 
+          { label: "Голов", value: 7 }, 
+          { label: "Побед", value: 8 }, 
+          { label: "Наград", value: 3 },
         ]);
 
       } catch (err) {
@@ -88,21 +98,91 @@ export default function Profile() {
     };
 
     fetchData();
-  }, [navigate]);
+  }, [userId, navigate]);
 
-  // Обработчик "Выйти"
-  const handleLogout = () => {
-    localStorage.removeItem('user');
-    navigate('/login');
+  // Когда переключаемся на вкладку настроек, обновляем черновик актуальными данными
+  const handleTabChange = (tabId) => {
+    if (tabId === 'settings') {
+      setDraftData({ ...profileData });
+      setTeamInput(profileData.team || '');
+    }
+    setActiveTab(tabId);
   };
 
-  // Обработчик обновления имени/фамилии (пока только локально)
-  const handleChange = (e) => {
+  // Обработчик изменения полей в черновике
+  const handleDraftChange = (e) => {
     const { name, value } = e.target;
-    setProfileData(prev => ({ ...prev, [name]: value }));
+    setDraftData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Меню
+  // Обработчик загрузки фото (меняем только черновик)
+  const handleImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setDraftData(prev => ({ ...prev, avatar: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  // Выбор команды из подсказок (меняем только черновик)
+  const handleSelectTeam = (team) => {
+    setDraftData(prev => ({ ...prev, team: team.name, teamId: team.id }));
+    setTeamInput(team.name);
+    setShowTeamSuggestions(false);
+  };
+
+  // СОХРАНЕНИЕ НАСТРОЕК В БД
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+
+    const teamExists = availableTeams.find(t => t.name.toLowerCase() === teamInput.toLowerCase());
+
+    if (teamInput !== '' && !teamExists) {
+      alert('Ошибка: Такой команды не существует в базе. Пожалуйста, выберите из списка.');
+      return;
+    }
+
+    const updatedProfile = {
+      ...draftData,
+      team: teamExists ? teamExists.name : '',
+      teamId: teamExists ? teamExists.id : null
+    };
+
+    try {
+      // Отправляем данные на бэкенд
+      await updateProfile(userId, {
+        firstName: updatedProfile.firstName,
+        lastName: updatedProfile.lastName,
+        age: updatedProfile.age,
+        height: updatedProfile.height,
+        weight: updatedProfile.weight,
+        rank: updatedProfile.rank,
+        team: updatedProfile.team
+      });
+
+      // Обновляем локальный стейт
+      setProfileData(updatedProfile);
+      alert('Данные профиля успешно сохранены!');
+      setActiveTab('profile'); 
+    } catch (err) {
+      alert('Ошибка при сохранении: ' + err.message);
+    }
+  };
+
+  // Отмена (сброс черновика и возврат на профиль)
+  const handleCancelSettings = () => {
+    setDraftData({ ...profileData });
+    setTeamInput(profileData.team || '');
+    setActiveTab('profile');
+  };
+
+  const filteredTeams = availableTeams.filter(team => 
+    team.name.toLowerCase().includes(teamInput.toLowerCase())
+  );
+
   const menuItems = [
     { id: 'profile', label: 'Профиль', icon: '👤' },
     { id: 'tournaments', label: 'Мои турниры', icon: '🏆' },
@@ -119,12 +199,20 @@ export default function Profile() {
   const fullName = `${profileData.firstName} ${profileData.lastName}`.trim();
   const initials = `${profileData.firstName?.[0] || ''}${profileData.lastName?.[0] || ''}`.toUpperCase();
 
-  if (loading) return <div className="flex justify-center items-center h-screen">Загрузка профиля...</div>;
+  const getGenderLabel = (gender) => {
+    if (gender === 'male' || gender === 'Мужской') return 'Мужской';
+    if (gender === 'female' || gender === 'Женский') return 'Женский';
+    return <span className="text-gray-400 font-normal">Не указан</span>;
+  };
+
+  // ЭКРАН ЗАГРУЗКИ
+  if (loading) {
+    return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка профиля...</div>;
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50 font-sans">
       
-      {/* ЛЕВОЕ МЕНЮ (без изменений) */}
       <aside className="w-64 bg-white border-r border-gray-200 flex-col justify-between hidden md:flex sticky top-0 h-screen">
         <div>
           <div className="h-16 flex items-center px-6 border-b border-gray-100">
@@ -155,7 +243,7 @@ export default function Profile() {
               {menuItems.map((item) => (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => handleTabChange(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                     activeTab === item.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
                   }`}
@@ -170,7 +258,10 @@ export default function Profile() {
 
         <div className="p-4 border-t border-gray-100">
           <button 
-            onClick={handleLogout} 
+            onClick={() => {
+              localStorage.removeItem('user');
+              navigate('/login');
+            }} 
             className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors"
           >
             <span>↩</span> Выйти
@@ -178,7 +269,6 @@ export default function Profile() {
         </div>
       </aside>
 
-      {/* ПРАВАЯ ЧАСТЬ (Контент) */}
       <main className="flex-1 p-8">
         <div className="max-w-5xl mx-auto">
           
@@ -189,23 +279,45 @@ export default function Profile() {
             </div>
           </div>
 
-          {/* ВКЛАДКА: ПРОФИЛЬ */}
           {activeTab === 'profile' && (
             <div className="space-y-6">
               <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-gray-900 mb-4">Профиль участника</h2>
                 <div className="flex flex-col md:flex-row gap-6 items-start">
-                  <div className="w-24 h-24 bg-gray-200 rounded-lg flex items-center justify-center text-gray-400">
-                    <span className="text-3xl">👤</span>
-                  </div>
+                  {profileData.avatar ? (
+                    <img src={profileData.avatar} alt="Avatar" className="w-24 h-24 object-cover rounded-lg border border-gray-200" />
+                  ) : (
+                    <div className="w-24 h-24 bg-gray-200 rounded-lg flex items-center justify-center text-gray-400">
+                      <span className="text-3xl">👤</span>
+                    </div>
+                  )}
                   
                   <div className="flex-1">
-                    <h3 className="text-xl font-bold text-gray-900 mb-4">{fullName || 'Имя не указано'}</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                    <h3 className="text-xl font-bold text-gray-900 mb-6">{fullName || 'Имя не указано'}</h3>
+                    
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-6 text-sm">
                       <div>
                         <p className="text-gray-500 mb-1">Возраст</p>
                         <p className="font-medium text-gray-900">
                           {profileData.age ? `${profileData.age} лет` : <span className="text-gray-400 font-normal">Не указан</span>}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500 mb-1">Пол</p>
+                        <p className="font-medium text-gray-900">
+                          {getGenderLabel(profileData.gender)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500 mb-1">Рост</p>
+                        <p className="font-medium text-gray-900">
+                          {profileData.height ? `${profileData.height} см` : <span className="text-gray-400 font-normal">Не указан</span>}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-500 mb-1">Вес</p>
+                        <p className="font-medium text-gray-900">
+                          {profileData.weight ? `${profileData.weight} кг` : <span className="text-gray-400 font-normal">Не указан</span>}
                         </p>
                       </div>
                       <div>
@@ -214,11 +326,13 @@ export default function Profile() {
                           {profileData.rank || <span className="text-gray-400 font-normal">Не указан</span>}
                         </p>
                       </div>
-                      <div>
+                      <div className="col-span-2">
                         <p className="text-gray-500 mb-1">Команда</p>
                         <p className="font-medium text-gray-900">
                           {profileData.team ? (
-                            <span className="text-blue-600">{profileData.team}</span>
+                            <Link to={`/team/${profileData.teamId}`} className="text-blue-600 hover:underline">
+                              {profileData.team}
+                            </Link>
                           ) : (
                             <span className="text-gray-400 font-normal">Не указана</span>
                           )}
@@ -263,7 +377,6 @@ export default function Profile() {
             </div>
           )}
 
-          {/* ВКЛАДКА: МОИ ТУРНИРЫ */}
           {activeTab === 'tournaments' && (
             <div>
               <div className="flex justify-between items-center mb-6">
@@ -286,7 +399,6 @@ export default function Profile() {
             </div>
           )}
 
-          {/* ВКЛАДКА: СТАТИСТИКА */}
           {activeTab === 'stats' && (
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-6">Личная статистика</h2>
@@ -303,46 +415,115 @@ export default function Profile() {
             </div>
           )}
 
-          {/* ВКЛАДКА: НАСТРОЙКИ */}
           {activeTab === 'settings' && (
             <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
               <h2 className="text-lg font-semibold text-gray-900 mb-6">Настройки профиля</h2>
-              <form onSubmit={(e) => { e.preventDefault(); alert('Сохранение в разработке'); }} className="space-y-5 max-w-lg">
+              <form onSubmit={handleSaveSettings} className="space-y-5 max-w-lg">
                 
+                <div>
+                  <label className="block mb-2 text-sm font-medium text-gray-700">Фотография профиля</label>
+                  <div className="flex items-center gap-4">
+                    {draftData.avatar ? (
+                      <img src={draftData.avatar} alt="Preview" className="w-16 h-16 object-cover rounded-full border border-gray-200" />
+                    ) : (
+                      <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 border border-gray-200">👤</div>
+                    )}
+                    <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+                      Выбрать фото
+                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                    </label>
+                  </div>
+                </div>
+
+                <hr className="border-gray-100" />
+
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block mb-1.5 text-sm font-medium text-gray-700">Имя</label>
-                    <input type="text" name="firstName" value={profileData.firstName} onChange={handleChange} placeholder="Введите имя" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                    <input type="text" name="firstName" value={draftData.firstName} onChange={handleDraftChange} placeholder="Введите имя" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
                   </div>
                   <div>
                     <label className="block mb-1.5 text-sm font-medium text-gray-700">Фамилия</label>
-                    <input type="text" name="lastName" value={profileData.lastName} onChange={handleChange} placeholder="Введите фамилию" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                    <input type="text" name="lastName" value={draftData.lastName} onChange={handleDraftChange} placeholder="Введите фамилию" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Возраст</label>
+                    <input type="number" name="age" value={draftData.age} onChange={handleDraftChange} placeholder="Например, 24" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+                  <div>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Пол</label>
+                    <select name="gender" value={draftData.gender || ''} onChange={handleDraftChange} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                      <option value="">Не указан</option>
+                      <option value="male">Мужской</option>
+                      <option value="female">Женский</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Рост (см)</label>
+                    <input type="number" name="height" value={draftData.height || ''} onChange={handleDraftChange} placeholder="180" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                  </div>
+                  <div>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Вес (кг)</label>
+                    <input type="number" name="weight" value={draftData.weight || ''} onChange={handleDraftChange} placeholder="75" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block mb-1.5 text-sm font-medium text-gray-700">Возраст</label>
-                  <input type="number" name="age" value={profileData.age} onChange={handleChange} placeholder="Например, 24" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
-                </div>
-                <div>
                   <label className="block mb-1.5 text-sm font-medium text-gray-700">Спортивный ранг</label>
-                  <input type="text" name="rank" value={profileData.rank} onChange={handleChange} placeholder="Например, КМС" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                  <input type="text" name="rank" value={draftData.rank} onChange={handleDraftChange} placeholder="Например, КМС" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
                 </div>
                 
-                <div>
+                <div className="relative">
                   <label className="block mb-1.5 text-sm font-medium text-gray-700">Команда</label>
                   <input 
                     type="text" 
-                    value={profileData.team} 
-                    onChange={(e) => setProfileData(prev => ({ ...prev, team: e.target.value }))}
-                    placeholder="Название команды" 
+                    value={teamInput} 
+                    onChange={(e) => {
+                      setTeamInput(e.target.value);
+                      setShowTeamSuggestions(true);
+                      if (e.target.value === '') {
+                        setDraftData(prev => ({ ...prev, team: '', teamId: null }));
+                      }
+                    }}
+                    onFocus={() => setShowTeamSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowTeamSuggestions(false), 200)} 
+                    placeholder="Начните вводить название..." 
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                  
+                  {showTeamSuggestions && teamInput.length > 0 && (
+                    <ul className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                      {filteredTeams.length > 0 ? (
+                        filteredTeams.map((team) => (
+                          <li 
+                            key={team.id} 
+                            onClick={() => handleSelectTeam(team)}
+                            className="px-4 py-2 cursor-pointer hover:bg-blue-50 text-sm text-gray-700"
+                          >
+                            {team.name}
+                          </li>
+                        ))
+                      ) : (
+                        <li className="px-4 py-2 text-sm text-gray-400">Команда не найдена</li>
+                      )}
+                    </ul>
+                  )}
                 </div>
                 
-                <button type="submit" className="px-6 py-2.5 font-medium text-white transition-colors bg-blue-600 rounded-lg hover:bg-blue-700 mt-2">
-                  Сохранить изменения
-                </button>
+                <div className="flex gap-3 pt-2">
+                  <button type="button" onClick={handleCancelSettings} className="px-6 py-2.5 font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">
+                    Отмена
+                  </button>
+                  <button type="submit" className="px-6 py-2.5 font-medium text-white transition-colors bg-blue-600 rounded-lg hover:bg-blue-700">
+                    Сохранить изменения
+                  </button>
+                </div>
               </form>
             </div>
           )}

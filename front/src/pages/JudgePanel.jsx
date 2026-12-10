@@ -1,42 +1,77 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import AccountSettings from '../components/AccountSettings';
+import { getJudgeMatches } from '../api'; // <-- Импорт API
 
 export default function JudgePanel() {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('matches');
   const [selectedMatch, setSelectedMatch] = useState(null);
+  const [assignedMatches, setAssignedMatches] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [currentMonth, setCurrentMonth] = useState(10); // Ноябрь
-  const [currentYear, setCurrentYear] = useState(2026);
-
-  // Массив матчей с датами
-  const assignedMatches = [
-    { id: 1, time: '14:00', location: 'Олимп', homeTeam: 'Спартак', awayTeam: 'Динамо', tournament: 'Кубок города', homeScore: 0, awayScore: 0, timer: '45:00', date: '2026-11-03' },
-    { id: 2, time: '17:30', location: 'Арена-2', homeTeam: 'Локомотив', awayTeam: 'ЦСКА', tournament: 'Первенство города', homeScore: 0, awayScore: 0, timer: '00:00', date: '2026-11-04' },
-    { id: 3, time: '20:00', location: 'Центральный', homeTeam: 'Торпедо', awayTeam: 'Рубин', tournament: 'Лига чемпионов', homeScore: 0, awayScore: 0, timer: '00:00', date: '2026-11-11' },
-    { id: 4, time: '18:00', location: 'Олимп', homeTeam: 'Зенит', awayTeam: 'Краснодар', tournament: 'Кубок России', homeScore: 0, awayScore: 0, timer: '00:00', date: '2026-11-17' },
-  ];
-
-  // СЕГОДНЯШНЯЯ ДАТА (для теста ставим 2026-11-03, чтобы показать матч)
-  const todayDate = '2026-11-03'; 
+  // Достаем данные пользователя (Судьи) из localStorage
+  const savedUser = localStorage.getItem('user');
+  const user = savedUser ? JSON.parse(savedUser) : null;
   
-  // Фильтруем матчи, которые проходят СЕГОДНЯ
+  // Внимание: На бэкенде метод getJudgeMatches ждет id_Судьи.
+  // Пока в нашей БД у Судьи и Пользователя разные ID, мы будем использовать 1 (Алексей Иванов) 
+  // для тестирования, так как это первый тестовый судья.
+  // В идеале нужно передавать user.id_Пользователя и искать по нему.
+  const judgeId = 1; 
+
+  const [judgeName, setJudgeName] = useState({ firstName: 'Алексей', lastName: 'Иванов' });
+
+  useEffect(() => {
+    const savedProfile = localStorage.getItem('judgeProfile');
+    if (savedProfile) {
+      setJudgeName(JSON.parse(savedProfile));
+    }
+
+    // ЗАГРУЗКА МАТЧЕЙ ИЗ БД
+    const fetchMatches = async () => {
+      try {
+        const data = await getJudgeMatches(judgeId);
+        // Форматируем данные под формат, который ждет интерфейс
+        const formatted = data.map(m => ({
+          id: m.id,
+          time: m.time || '00:00',
+          location: m.location || 'Не указано',
+          homeTeam: m.homeTeam || 'Команда А', // В БД пока нет привязки к командам, ставим заглушки
+          awayTeam: m.awayTeam || 'Команда Б',
+          tournament: m.tournament,
+          homeScore: 0,
+          awayScore: 0,
+          timer: '00:00',
+          date: m.date // YYYY-MM-DD
+        }));
+        setAssignedMatches(formatted);
+      } catch (err) {
+        console.error('Ошибка загрузки матчей:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMatches();
+  }, [judgeId]);
+
+  const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
+  const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
+
+  // Определяем сегодняшнюю дату для фильтрации матчей
+  const today = new Date();
+  const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  
   const todayMatches = assignedMatches.filter(m => m.date === todayDate);
+  // Если сегодня матчей нет, покажем все для наглядности (или можно оставить пустым)
+  const displayMatches = todayMatches.length > 0 ? todayMatches : assignedMatches;
 
   const changeMonth = (direction) => {
     if (direction === 'prev') {
-      if (currentMonth === 0) {
-        setCurrentMonth(11);
-        setCurrentYear(currentYear - 1);
-      } else {
-        setCurrentMonth(currentMonth - 1);
-      }
+      if (currentMonth === 0) { setCurrentMonth(11); setCurrentYear(currentYear - 1); } else { setCurrentMonth(currentMonth - 1); }
     } else {
-      if (currentMonth === 11) {
-        setCurrentMonth(0);
-        setCurrentYear(currentYear + 1);
-      } else {
-        setCurrentMonth(currentMonth + 1);
-      }
+      if (currentMonth === 11) { setCurrentMonth(0); setCurrentYear(currentYear + 1); } else { setCurrentMonth(currentMonth + 1); }
     }
   };
 
@@ -44,20 +79,13 @@ export default function JudgePanel() {
 
   const renderCalendar = () => {
     const weekDays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-    
     const firstDayOfMonth = new Date(currentYear, currentMonth, 1);
     const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    
     let startDayOfWeek = firstDayOfMonth.getDay();
     if (startDayOfWeek === 0) startDayOfWeek = 7;
-    
     const days = [];
-    for (let i = 1; i < startDayOfWeek; i++) {
-      days.push(null);
-    }
-    for (let i = 1; i <= daysInMonth; i++) {
-      days.push(i);
-    }
+    for (let i = 1; i < startDayOfWeek; i++) days.push(null);
+    for (let i = 1; i <= daysInMonth; i++) days.push(i);
 
     return (
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
@@ -70,20 +98,15 @@ export default function JudgePanel() {
             {monthNames[currentMonth === 11 ? 0 : currentMonth + 1]} <span>▶</span>
           </button>
         </div>
-
         <div className="grid grid-cols-7 border-b border-gray-100">
           {weekDays.map((day, idx) => (
-            <div key={idx} className="py-2 text-center text-xs font-semibold text-gray-700 bg-gray-50 border-r border-gray-100 last:border-r-0">
-              {day}
-            </div>
+            <div key={idx} className="py-2 text-center text-xs font-semibold text-gray-700 bg-gray-50 border-r border-gray-100 last:border-r-0">{day}</div>
           ))}
         </div>
-
         <div className="grid grid-cols-7">
           {days.map((day, idx) => {
             const dateString = day ? `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}` : null;
             const matchesOnDay = dateString ? assignedMatches.filter(m => m.date === dateString) : [];
-
             return (
               <div key={idx} className="min-h-[120px] border-r border-b border-gray-100 p-1.5 flex flex-col relative last:border-r-0">
                 {day && (
@@ -94,9 +117,7 @@ export default function JudgePanel() {
                         <div key={i} className="flex items-start gap-1 cursor-pointer group bg-gray-50 p-1 rounded hover:bg-blue-50 transition-colors" title={`${match.homeTeam} - ${match.awayTeam}`}>
                           <div className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0 mt-1"></div>
                           <div className="flex flex-col">
-                            <span className="text-[10px] text-gray-700 leading-tight font-medium group-hover:text-blue-600 truncate">
-                              {match.homeTeam} - {match.awayTeam}
-                            </span>
+                            <span className="text-[10px] text-gray-700 leading-tight font-medium group-hover:text-blue-600 truncate">{match.tournament}</span>
                             <span className="text-[9px] text-gray-500">{match.time}</span>
                           </div>
                         </div>
@@ -111,6 +132,10 @@ export default function JudgePanel() {
       </div>
     );
   };
+
+  if (loading) {
+    return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка расписания...</div>;
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50 font-sans">
@@ -128,10 +153,14 @@ export default function JudgePanel() {
 
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
-              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">СД</div>
+              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">
+                {judgeName.firstName?.[0] || 'А'}{judgeName.lastName?.[0] || 'И'}
+              </div>
               <div>
-                <h3 className="font-semibold text-gray-900 text-sm">Судья</h3>
-                <p className="text-xs text-gray-500">Алексей Иванов</p>
+                <h3 className="font-semibold text-gray-900 text-sm">
+                  {judgeName.firstName} {judgeName.lastName}
+                </h3>
+                <p className="text-xs text-gray-500">Судья</p>
               </div>
             </div>
 
@@ -142,14 +171,23 @@ export default function JudgePanel() {
               <button onClick={() => { setActiveTab('calendar'); setSelectedMatch(null); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'calendar' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
                 <span>📅</span> Календарь
               </button>
+              <button onClick={() => { setActiveTab('settings'); setSelectedMatch(null); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'settings' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
+                <span>⚙️</span> Настройки
+              </button>
             </nav>
           </div>
         </div>
 
         <div className="p-4 border-t border-gray-100">
-          <Link to="/" className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors">
+          <button 
+            onClick={() => {
+              localStorage.removeItem('user');
+              navigate('/login');
+            }} 
+            className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors"
+          >
             <span>↩</span> Выйти
-          </Link>
+          </button>
         </div>
       </aside>
 
@@ -159,18 +197,21 @@ export default function JudgePanel() {
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">
-                {activeTab === 'matches' ? 'Расписание судьи' : 'Календарь матчей'}
+                {activeTab === 'matches' ? 'Расписание судьи' : activeTab === 'calendar' ? 'Календарь матчей' : 'Настройки'}
               </h1>
-              <p className="text-sm text-gray-500">15 октября 2026</p>
+              <p className="text-sm text-gray-500">
+                {new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
+              </p>
             </div>
-            <div className="flex gap-3">
-              <button className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
-                Новая запись
-              </button>
-            </div>
+            {activeTab === 'matches' && (
+              <div className="flex gap-3">
+                <button className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
+                  Новая запись
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* ВКЛАДКА: МОИ МАТЧИ (Только на сегодня) */}
           {activeTab === 'matches' && (
             <div className={`grid gap-6 ${selectedMatch ? 'grid-cols-1 lg:grid-cols-3' : 'grid-cols-1'}`}>
               
@@ -178,14 +219,13 @@ export default function JudgePanel() {
                 <div className="flex justify-between items-center mb-2">
                   <h2 className="text-lg font-semibold text-gray-900">Назначенные матчи</h2>
                   <span className="px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">
-                    {todayMatches.length} матча на сегодня
+                    {displayMatches.length} матчей
                   </span>
                 </div>
 
-                {todayMatches.length > 0 ? (
-                  todayMatches.map((match) => {
+                {displayMatches.length > 0 ? (
+                  displayMatches.map((match) => {
                     const isSelected = selectedMatch?.id === match.id;
-
                     return (
                       <div key={match.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-start mb-4">
@@ -193,9 +233,7 @@ export default function JudgePanel() {
                             <span className="text-sm font-bold text-gray-900 bg-gray-100 px-2 py-1 rounded">{match.time}</span>
                             <span className="text-sm text-gray-500">{match.location}</span>
                           </div>
-                          <span className="px-2.5 py-1 text-xs font-medium text-blue-600 bg-blue-50 rounded-md">
-                            {match.tournament}
-                          </span>
+                          <span className="px-2.5 py-1 text-xs font-medium text-blue-600 bg-blue-50 rounded-md">{match.tournament}</span>
                         </div>
 
                         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 mb-4">
@@ -243,9 +281,7 @@ export default function JudgePanel() {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="px-2 py-1 text-xs font-medium text-orange-600 bg-orange-50 rounded-md">Активный</span>
-                        <button onClick={() => setSelectedMatch(null)} className="text-gray-400 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 p-1.5 rounded-full transition-colors">
-                          ✕
-                        </button>
+                        <button onClick={() => setSelectedMatch(null)} className="text-gray-400 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 p-1.5 rounded-full transition-colors">✕</button>
                       </div>
                     </div>
 
@@ -297,10 +333,18 @@ export default function JudgePanel() {
             </div>
           )}
 
-          {/* ВКЛАДКА: КАЛЕНДАРЬ */}
           {activeTab === 'calendar' && (
             <div className="animate-fade-in">
               {renderCalendar()}
+            </div>
+          )}
+
+          {activeTab === 'settings' && (
+            <div className="animate-fade-in">
+              <AccountSettings 
+                role="judge" 
+                onSave={(data) => setJudgeName(data)} 
+              />
             </div>
           )}
 
