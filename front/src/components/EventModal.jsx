@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { registerForTournament } from '../api'; // <-- ИМПОРТ API
 import { getMe, registerForTournament } from '../api';
 
 export default function EventModal({ event, onClose }) {
