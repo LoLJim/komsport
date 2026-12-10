@@ -371,34 +371,33 @@ router.get('/teams', async (req, res) => {
 // =====================================================================
 
 router.put('/profile/:userId', async (req, res) => {
-    //  #swagger.tags = ['Profile']
-    //  #swagger.summary = 'Обновить профиль'
     try {
-        const { firstName, lastName, age, height, weight, rank, team } = req.body;
+        const { firstName, lastName, age, height, weight, rank, team, gender } = req.body;
         
         const user = await Пользователь.findByPk(req.params.userId);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
-        // Обновляем базовые данные пользователя
         await user.update({
             Имя: firstName || user.Имя,
             Фамилия: lastName || user.Фамилия,
         });
 
-        // Обновляем данные участника (если это участник)
         const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
         if (participant) {
             await participant.update({
-                Возраст: age || participant.Возраст,
-                Рост: height || participant.Рост,
-                Вес: weight || participant.Вес,
+                // Используем parseInt, чтобы избежать ошибок с типами
+                Возраст: age ? parseInt(age) : participant.Возраст,
+                Рост: height ? parseInt(height) : participant.Рост,
+                Вес: weight ? parseInt(weight) : participant.Вес,
                 Спортивный_разряд: rank || participant.Спортивный_разряд,
-                Команда: team || participant.Команда
+                Команда: team || participant.Команда,
+                Пол: gender || participant.Пол
             });
         }
 
         res.json({ message: 'Профиль обновлен', user });
     } catch (error) {
+        console.error('ОШИБКА ОБНОВЛЕНИЯ ПРОФИЛЯ:', error); // <-- Для отладки
         res.status(500).json({ error: error.message });
     }
 });
