@@ -125,3 +125,44 @@ export const getBracket = async (tournamentId) => {
     method: 'GET',
   });
 };
+
+
+// --- ДОПОЛНИТЕЛЬНЫЕ МЕТОДЫ ДЛЯ АДМИНА ---
+
+export const deleteTournament = async (id) => {
+  return apiRequest(`/admin/tournaments/${id}`, { method: 'DELETE' });
+};
+
+export const updateTournament = async (id, data) => {
+  return apiRequest(`/admin/tournaments/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+export const getUsers = async () => {
+  return apiRequest('/admin/users', { method: 'GET' });
+};
+
+export const getJudges = async () => {
+  return apiRequest('/admin/judges', { method: 'GET' });
+};
+
+export const getAllTeams = async () => {
+  return apiRequest('/teams', { method: 'GET' });
+};
+
+// --- ДЛЯ ПРОФИЛЯ ---
+
+export const updateProfile = async (userId, data) => {
+  return apiRequest(`/profile/${userId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+// --- ДЛЯ СУДЬИ ---
+
+export const getJudgeMatches = async (judgeId) => {
+  return apiRequest(`/judge/${judgeId}/matches`, { method: 'GET' });
+};

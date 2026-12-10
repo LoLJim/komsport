@@ -12,6 +12,8 @@ import TeamPage from './pages/TeamPage';
 import PlayerPage from './pages/PlayerPage';
 import JudgePanel from './pages/JudgePanel';
 import Register from './pages/Register';
+import Tables from './pages/Tables';
+import TournamentDetails from './pages/TournamentDetails';
 
 function LayoutWithHeader() {
   return (
@@ -36,12 +38,13 @@ function App() {
         <Route path="/team/:id" element={<TeamPage />} />
         <Route path="/player/:id" element={<PlayerPage />} />
         <Route path="/judge" element={<JudgePanel />} />
-        <Route path="/register" element={<Register />} />
+        <Route path="/register" element={<><ScrollToTop /><Register /></>} />
 
         <Route element={<LayoutWithHeader />}>
           <Route path="/" element={<Home />} />
           <Route path="/events" element={<Events />} />
-          <Route path="/tables" element={<InDevelopment />} />
+          <Route path="/tables" element={<Tables />} />
+          <Route path="/tables/:id" element={<TournamentDetails />} />
         </Route>
       </Routes>
     </BrowserRouter>

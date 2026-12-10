@@ -67,6 +67,7 @@ CREATE TABLE Участник (
     Рост INT,
     Вес INT,
     Возраст INT,
+    Пол VARCHAR(20), 
     Весовая_категория VARCHAR(50),
     id_Тренера INT REFERENCES Тренер(id_Тренера)
 );

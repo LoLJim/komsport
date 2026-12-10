@@ -269,4 +269,161 @@ router.get('/tournaments/:id/bracket', async (req, res) => {
     }
 });
 
+// =====================================================================
+// 7. АДМИН: УПРАВЛЕНИЕ ТУРНИРАМИ (Редактирование и Удаление)
+// =====================================================================
+
+router.put('/admin/tournaments/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Редактировать турнир'
+    try {
+        const { title, date, address, maxParticipants, judgeId, sportTypeId } = req.body;
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
+
+        await tournament.update({
+            Название: title || tournament.Название,
+            Дата_проведения: date || tournament.Дата_проведения,
+            Адрес: address || tournament.Адрес,
+            Максимальное_количество_участников: maxParticipants !== undefined ? maxParticipants : tournament.Максимальное_количество_участников,
+            id_Судьи: judgeId || tournament.id_Судьи,
+            id_Вида_Спорта: sportTypeId || tournament.id_Вида_Спорта
+        });
+
+        res.json({ message: 'Турнир обновлен', tournament });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.delete('/admin/tournaments/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить турнир'
+    try {
+        const deleted = await Соревнование.destroy({ where: { id_Соревнования: req.params.id } });
+        if (!deleted) return res.status(404).json({ error: 'Турнир не найден' });
+        res.json({ message: 'Турнир удален' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// =====================================================================
+// 8. АДМИН: СПИСКИ ПОЛЬЗОВАТЕЛЕЙ, СУДЕЙ, КОМАНД
+// =====================================================================
+
+router.get('/admin/users', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Список всех пользователей'
+    try {
+        const users = await Пользователь.findAll({
+            attributes: { exclude: ['Пароль'] } // Не отдаем пароли на фронт
+        });
+        res.json(users);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/admin/judges', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Список всех судей'
+    try {
+        const judges = await Судья.findAll({
+            include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
+        });
+        // Форматируем для удобства фронтенда
+        const formatted = judges.map(j => ({
+            id: j.id_Судьи,
+            name: j.Пользователь ? `${j.Пользователь.Фамилия} ${j.Пользователь.Имя}` : 'Неизвестно',
+            category: 'Высшая', // В БД пока нет этого поля, ставим заглушку
+            experience: `${j.Возраст} лет`,
+            restrictions: 'Нет'
+        }));
+        res.json(formatted);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/teams', async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Список всех команд'
+    try {
+        const teams = await Команда.findAll();
+        res.json(teams);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// =====================================================================
+// 9. ПОЛЬЗОВАТЕЛЬ: ОБНОВЛЕНИЕ ПРОФИЛЯ
+// =====================================================================
+
+router.put('/profile/:userId', async (req, res) => {
+    //  #swagger.tags = ['Profile']
+    //  #swagger.summary = 'Обновить профиль'
+    try {
+        const { firstName, lastName, age, height, weight, rank, team } = req.body;
+        
+        const user = await Пользователь.findByPk(req.params.userId);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        // Обновляем базовые данные пользователя
+        await user.update({
+            Имя: firstName || user.Имя,
+            Фамилия: lastName || user.Фамилия,
+        });
+
+        // Обновляем данные участника (если это участник)
+        const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+        if (participant) {
+            await participant.update({
+                Возраст: age || participant.Возраст,
+                Рост: height || participant.Рост,
+                Вес: weight || participant.Вес,
+                Спортивный_разряд: rank || participant.Спортивный_разряд,
+                Команда: team || participant.Команда
+            });
+        }
+
+        res.json({ message: 'Профиль обновлен', user });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// =====================================================================
+// 10. СУДЬЯ: РАСПИСАНИЕ МАТЧЕЙ
+// =====================================================================
+
+router.get('/judge/:judgeId/matches', async (req, res) => {
+    //  #swagger.tags = ['Judge']
+    //  #swagger.summary = 'Получить матчи назначенные судье'
+    try {
+        const matches = await Соревнование.findAll({
+            where: { id_Судьи: req.params.judgeId }
+        });
+        
+        // Преобразуем под формат, который ждет JudgePanel.jsx
+        const formatted = matches.map(m => ({
+            id: m.id_Соревнования,
+            tournament: m.Название,
+            location: m.Адрес || 'Не указано',
+            date: m.Дата_проведения,
+            time: m.Время_проведения || '00:00',
+            homeTeam: 'Команда А', // В БД пока нет привязки матча к командам, ставим заглушки
+            awayTeam: 'Команда Б',
+            homeScore: 0,
+            awayScore: 0,
+            timer: '00:00'
+        }));
+        res.json(formatted);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+
 module.exports = router;

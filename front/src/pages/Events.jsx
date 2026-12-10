@@ -1,16 +1,33 @@
 import { useState, useEffect } from 'react';
 import EventCard from '../components/EventCard';
-import EventModal from '../components/EventModal'; // <-- Импортируем
+import EventModal from '../components/EventModal';
+import { getEvents } from '../api'; // <-- Наш API
 
 export default function Events() {
   const [tournaments, setTournaments] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const saved = localStorage.getItem('adminTournaments');
-    if (saved) {
-      setTournaments(JSON.parse(saved));
-    }
+    const fetchEvents = async () => {
+      try {
+        const data = await getEvents();
+        const formatted = data.map(event => ({
+          id: event.id_Соревнования,
+          title: event.Название,
+          startDate: event.Дата_проведения,
+          location: event.Адрес || event.Место_проведения || 'Место уточняется',
+          status: 'Скоро',
+          sport: 'Спорт'
+        }));
+        setTournaments(formatted);
+      } catch (err) {
+        console.error('Ошибка загрузки:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchEvents();
   }, []);
 
   return (
@@ -21,31 +38,21 @@ export default function Events() {
           <p className="text-gray-500">Актуальные спортивные события города</p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {tournaments.map((tour) => (
-            <EventCard 
-              key={tour.id} 
-              event={tour} 
-              isAdminView={false} 
-              onDetailsClick={(event) => setSelectedEvent(event)} 
-            />
-          ))}
-        </div>
-
-        {tournaments.length === 0 && (
-          <div className="text-center py-20 bg-white rounded-xl border border-gray-200">
-            <p className="text-gray-500">Пока нет активных мероприятий.</p>
+        {loading ? (
+           <div className="text-center py-20 text-gray-500">Загрузка мероприятий...</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {tournaments.map((tour) => (
+              <EventCard key={tour.id} event={tour} isAdminView={false} onDetailsClick={(event) => setSelectedEvent(event)} />
+            ))}
           </div>
         )}
-      </div>
 
-      {/* МОДАЛЬНОЕ ОКНО (теперь просто вызов компонента) */}
-      {selectedEvent && (
-        <EventModal 
-          event={selectedEvent} 
-          onClose={() => setSelectedEvent(null)} 
-        />
-      )}
+        {!loading && tournaments.length === 0 && (
+          <div className="text-center py-20 bg-white rounded-xl border border-gray-200"><p className="text-gray-500">Пока нет активных мероприятий.</p></div>
+        )}
+      </div>
+      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
     </div>
   );
 }

@@ -36,6 +36,7 @@ const Участник = sequelize.define('Участник', {
     id_Участника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Участника' },
     id_Пользователя: { type: DataTypes.INTEGER, unique: true, field: 'id_Пользователя' },
     id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
+    Пол: { type: DataTypes.STRING, field: 'Пол' },
     Спортивный_разряд: { type: DataTypes.STRING, field: 'Спортивный_разряд' },
     Дата_регистрации: { type: DataTypes.DATEONLY, field: 'Дата_регистрации' },
     Рост: { type: DataTypes.INTEGER, field: 'Рост' },
