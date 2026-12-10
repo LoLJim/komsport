@@ -1,21 +1,21 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents } from '../api'; // <-- Импорт API
+import { getProfile, updateProfile, getEvents } from '../api';
 
 export default function Profile() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
 
-  // Достаем ID пользователя из localStorage (сохранен при входе)
   const savedUser = localStorage.getItem('user');
   const user = savedUser ? JSON.parse(savedUser) : null;
   const userId = user?.id_Пользователя;
 
-  // 1. Основные данные профиля (из БД)
+  // 1. Основные данные профиля
   const [profileData, setProfileData] = useState({
-    firstName: '', lastName: '', role: '', age: '', rank: '', gender: '', height: '', weight: '', team: '', teamId: null, avatar: '' 
+    firstName: '', lastName: '', role: '', age: '', rank: '', gender: '', height: '', weight: '', 
+    team: '', teamId: null, avatar: '' 
   });
 
   // 2. Черновик для формы настроек
@@ -23,7 +23,6 @@ export default function Profile() {
   const [teamInput, setTeamInput] = useState('');
   const [showTeamSuggestions, setShowTeamSuggestions] = useState(false);
 
-  // Данные для вкладки "Мои турниры" и "Статистика"
   const [myTournaments, setMyTournaments] = useState([]);
   const [myStats, setMyStats] = useState([
     { label: "Игр сыграно", value: 0 },
@@ -32,8 +31,9 @@ export default function Profile() {
     { label: "Наград", value: 0 },
   ]);
 
+  // Список команд для автодополнения (в будущем можно загружать с бэкенда)
   const availableTeams = [
-    { id: 1, name: "Спартак-Арена" },
+    { id: 1, name: "Спартак" },
     { id: 2, name: "Динамо" },
     { id: 3, name: "ФК Юность" },
     { id: 4, name: "Локомотив" },
@@ -49,9 +49,11 @@ export default function Profile() {
 
     const fetchData = async () => {
       try {
-        // 1. Загружаем профиль
         const data = await getProfile(userId);
         
+        // Берем первую команду из массива (если есть)
+        const firstTeam = data.Участник?.Команды?.[0];
+
         const formattedData = {
           firstName: data.Имя || '',
           lastName: data.Фамилия || '',
@@ -61,16 +63,16 @@ export default function Profile() {
           gender: data.Участник?.Пол || '',
           height: data.Участник?.Рост || '',
           weight: data.Участник?.Вес || '',
-          team: data.Участник?.Команда || '',
-          teamId: 1, // Заглушка, пока нет прямой связи в БД
+          team: firstTeam?.Название || '', // <--- Берем название из связи
+          teamId: firstTeam?.id_Команды || null, // <--- И ID
           avatar: ''
         };
         
         setProfileData(formattedData);
-        setDraftData(formattedData); // Инициализируем черновик
+        setDraftData(formattedData);
         setTeamInput(formattedData.team || ''); 
 
-        // 2. Загружаем турниры для блока "Мои турниры"
+        // Загружаем турниры
         const events = await getEvents();
         const formattedEvents = events.slice(0, 3).map(e => ({
           id: e.id_Соревнования, 
@@ -82,7 +84,7 @@ export default function Profile() {
         }));
         setMyTournaments(formattedEvents);
 
-        // 3. Статистика (пока демо, так как нет агрегации в БД)
+        // Статистика (демо)
         setMyStats([
           { label: "Игр сыграно", value: 12 }, 
           { label: "Голов", value: 7 }, 
@@ -100,7 +102,6 @@ export default function Profile() {
     fetchData();
   }, [userId, navigate]);
 
-  // Когда переключаемся на вкладку настроек, обновляем черновик актуальными данными
   const handleTabChange = (tabId) => {
     if (tabId === 'settings') {
       setDraftData({ ...profileData });
@@ -109,13 +110,11 @@ export default function Profile() {
     setActiveTab(tabId);
   };
 
-  // Обработчик изменения полей в черновике
   const handleDraftChange = (e) => {
     const { name, value } = e.target;
     setDraftData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Обработчик загрузки фото (меняем только черновик)
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
     if (file) {
@@ -127,14 +126,13 @@ export default function Profile() {
     }
   };
 
-  // Выбор команды из подсказок (меняем только черновик)
   const handleSelectTeam = (team) => {
     setDraftData(prev => ({ ...prev, team: team.name, teamId: team.id }));
     setTeamInput(team.name);
     setShowTeamSuggestions(false);
   };
 
-  // СОХРАНЕНИЕ НАСТРОЕК В БД
+  // СОХРАНЕНИЕ НАСТРОЕК
   const handleSaveSettings = async (e) => {
     e.preventDefault();
 
@@ -152,7 +150,7 @@ export default function Profile() {
     };
 
     try {
-      // Отправляем данные на бэкенд
+      // Отправляем teamId вместо строки team
       await updateProfile(userId, {
         firstName: updatedProfile.firstName,
         lastName: updatedProfile.lastName,
@@ -160,10 +158,9 @@ export default function Profile() {
         height: updatedProfile.height,
         weight: updatedProfile.weight,
         rank: updatedProfile.rank,
-        team: updatedProfile.team
+        teamId: updatedProfile.teamId // <--- Отправляем ID команды
       });
 
-      // Обновляем локальный стейт
       setProfileData(updatedProfile);
       alert('Данные профиля успешно сохранены!');
       setActiveTab('profile'); 
@@ -172,7 +169,6 @@ export default function Profile() {
     }
   };
 
-  // Отмена (сброс черновика и возврат на профиль)
   const handleCancelSettings = () => {
     setDraftData({ ...profileData });
     setTeamInput(profileData.team || '');
@@ -205,7 +201,6 @@ export default function Profile() {
     return <span className="text-gray-400 font-normal">Не указан</span>;
   };
 
-  // ЭКРАН ЗАГРУЗКИ
   if (loading) {
     return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка профиля...</div>;
   }

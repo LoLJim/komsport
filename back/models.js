@@ -43,8 +43,7 @@ const Участник = sequelize.define('Участник', {
     Вес: { type: DataTypes.INTEGER, field: 'Вес' },
     Возраст: { type: DataTypes.INTEGER, field: 'Возраст' },
     Весовая_категория: { type: DataTypes.STRING, field: 'Весовая_категория' },
-    id_Тренера: { type: DataTypes.INTEGER, field: 'id_Тренера' },
-    Команда: { type: DataTypes.STRING, field: 'Команда' } // <-- ДОБАВЛЕНО ПОЛЕ
+    id_Тренера: { type: DataTypes.INTEGER, field: 'id_Тренера' }
 }, { tableName: 'Участник' });
 
 const Судья = sequelize.define('Судья', {

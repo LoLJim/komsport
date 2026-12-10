@@ -9,7 +9,8 @@ const {
     Таблица_Команд, 
     Таблица_Участников, 
     Участник_в_соревновании,
-    Судья // <-- ДОБАВЬТЕ ВОТ ЭТУ СТРОКУ
+    Судья,
+    Состоит_в_команде // <--- ДОБАВИТЬ СЮДА
 } = require('./models');
 
 // =====================================================================
@@ -116,30 +117,20 @@ router.get('/events', async (req, res) => {
 // =====================================================================
 
 router.get('/profile/:userId', async (req, res) => {
-    //  #swagger.tags = ['Profile']
-    //  #swagger.summary = 'Профиль участника'
-    //  #swagger.description = 'Получение информации о пользователе и связанном участнике (рост, вес, разряд).'
-    /*  #swagger.parameters['userId'] = {
-            in: 'path',
-            description: 'ID пользователя',
-            required: true,
-            type: 'integer',
-            example: 3
-    } */
-    /*  #swagger.responses[200] = { 
-            description: 'Данные профиля.',
-            schema: { id_Пользователя: 3, Имя: 'Павел', Роль: 'Участник', Участник: { Возраст: 22, Спортивный_разряд: 'КМС' } } 
-    } */
-    /*  #swagger.responses[404] = { 
-            description: 'Профиль не найден.' 
-    } */
     try {
         const profile = await Пользователь.findOne({
             where: { id_Пользователя: req.params.userId },
-            include: [{
-                model: Участник,
-                attributes: ['Возраст', 'Спортивный_разряд', 'Вес', 'Рост']
-            }]
+            include: [
+                {
+                    model: Участник,
+                    attributes: ['Возраст', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол'],
+                    include: [{
+                        model: Команда,
+                        attributes: ['Название'], // Название команды
+                        through: { attributes: [] } // Скрываем поля связующей таблицы
+                    }]
+                }
+            ]
         });
         if (!profile) return res.status(404).json({ error: 'Профиль не найден' });
         res.json(profile);
@@ -372,32 +363,50 @@ router.get('/teams', async (req, res) => {
 
 router.put('/profile/:userId', async (req, res) => {
     try {
-        const { firstName, lastName, age, height, weight, rank, team, gender } = req.body;
+        const { firstName, lastName, age, height, weight, rank, gender, teamId } = req.body;
         
         const user = await Пользователь.findByPk(req.params.userId);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
+        // 1. Обновляем базовые данные пользователя
         await user.update({
             Имя: firstName || user.Имя,
             Фамилия: lastName || user.Фамилия,
         });
 
+        // 2. Обновляем данные участника
         const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
         if (participant) {
             await participant.update({
-                // Используем parseInt, чтобы избежать ошибок с типами
                 Возраст: age ? parseInt(age) : participant.Возраст,
                 Рост: height ? parseInt(height) : participant.Рост,
                 Вес: weight ? parseInt(weight) : participant.Вес,
                 Спортивный_разряд: rank || participant.Спортивный_разряд,
-                Команда: team || participant.Команда,
                 Пол: gender || participant.Пол
             });
+
+            // 3. ОБНОВЛЯЕМ КОМАНДУ (через связующую таблицу)
+            if (teamId !== undefined) {
+                // Удаляем старые связи участника с командами
+                await Состоит_в_команде.destroy({ 
+                    where: { id_Участника: participant.id_Участника } 
+                });
+
+                // Если teamId не null, создаем новую связь
+                if (teamId) {
+                    await Состоит_в_команде.create({
+                        id_Участника: participant.id_Участника,
+                        id_Команды: teamId,
+                        Роль_в_команде: 'Игрок', // Значение по умолчанию
+                        Дата_прихода: new Date()
+                    });
+                }
+            }
         }
 
         res.json({ message: 'Профиль обновлен', user });
     } catch (error) {
-        console.error('ОШИБКА ОБНОВЛЕНИЯ ПРОФИЛЯ:', error); // <-- Для отладки
+        console.error('ОШИБКА ОБНОВЛЕНИЯ ПРОФИЛЯ:', error);
         res.status(500).json({ error: error.message });
     }
 });
