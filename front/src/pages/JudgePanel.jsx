@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AccountSettings from '../components/AccountSettings';
-import { getJudgeMatches } from '../api'; // <-- Импорт API
+import { getMe, getJudgeMatches, logoutUser } from '../api';
 
 export default function JudgePanel() {
   const navigate = useNavigate();
@@ -9,62 +9,71 @@ export default function JudgePanel() {
   const [selectedMatch, setSelectedMatch] = useState(null);
   const [assignedMatches, setAssignedMatches] = useState([]);
   const [loading, setLoading] = useState(true);
-
-  // Достаем данные пользователя (Судьи) из localStorage
-  const savedUser = localStorage.getItem('user');
-  const user = savedUser ? JSON.parse(savedUser) : null;
   
-  // Внимание: На бэкенде метод getJudgeMatches ждет id_Судьи.
-  // Пока в нашей БД у Судьи и Пользователя разные ID, мы будем использовать 1 (Алексей Иванов) 
-  // для тестирования, так как это первый тестовый судья.
-  // В идеале нужно передавать user.id_Пользователя и искать по нему.
-  const judgeId = 1; 
-
-  const [judgeName, setJudgeName] = useState({ firstName: 'Алексей', lastName: 'Иванов' });
+  // Данные судьи (из сессии)
+  const [judgeName, setJudgeName] = useState({ firstName: '', lastName: '' });
+  const [judgeId, setJudgeId] = useState(null); // ID судьи в таблице Судья
 
   useEffect(() => {
-    const savedProfile = localStorage.getItem('judgeProfile');
-    if (savedProfile) {
-      setJudgeName(JSON.parse(savedProfile));
-    }
-
-    // ЗАГРУЗКА МАТЧЕЙ ИЗ БД
-    const fetchMatches = async () => {
+    const initData = async () => {
       try {
-        const data = await getJudgeMatches(judgeId);
-        // Форматируем данные под формат, который ждет интерфейс
+        // 1. Проверяем сессию (кто залогинен)
+        const me = await getMe();
+        setJudgeName({ firstName: me.Имя, lastName: me.Фамилия });
+        
+        // 2. ВАЖНО: На бэкенде getJudgeMatches ждет id_Судьи, а не id_Пользователя.
+        // Пока у нас в БД один судья (id_Судьи = 1), используем его.
+        // В будущем нужно будет добавить API для получения id_Судьи по id_Пользователя.
+        const currentJudgeId = 1; 
+        setJudgeId(currentJudgeId);
+
+        // 3. Загружаем матчи
+        const data = await getJudgeMatches(currentJudgeId);
         const formatted = data.map(m => ({
           id: m.id,
           time: m.time || '00:00',
           location: m.location || 'Не указано',
-          homeTeam: m.homeTeam || 'Команда А', // В БД пока нет привязки к командам, ставим заглушки
+          homeTeam: m.homeTeam || 'Команда А',
           awayTeam: m.awayTeam || 'Команда Б',
           tournament: m.tournament,
           homeScore: 0,
           awayScore: 0,
           timer: '00:00',
-          date: m.date // YYYY-MM-DD
+          date: m.date
         }));
         setAssignedMatches(formatted);
       } catch (err) {
-        console.error('Ошибка загрузки матчей:', err);
+        // Если ошибка 401 (нет сессии) — кидаем на вход
+        if (err.message.includes('авторизован') || err.message.includes('401')) {
+          navigate('/login');
+        } else {
+          console.error('Ошибка загрузки:', err);
+        }
       } finally {
         setLoading(false);
       }
     };
 
-    fetchMatches();
-  }, [judgeId]);
+    initData();
+  }, [navigate]);
+
+  // Выход из системы
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      navigate('/login');
+    } catch (err) {
+      console.error('Ошибка выхода:', err);
+    }
+  };
 
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
 
-  // Определяем сегодняшнюю дату для фильтрации матчей
   const today = new Date();
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   
   const todayMatches = assignedMatches.filter(m => m.date === todayDate);
-  // Если сегодня матчей нет, покажем все для наглядности (или можно оставить пустым)
   const displayMatches = todayMatches.length > 0 ? todayMatches : assignedMatches;
 
   const changeMonth = (direction) => {
@@ -179,13 +188,7 @@ export default function JudgePanel() {
         </div>
 
         <div className="p-4 border-t border-gray-100">
-          <button 
-            onClick={() => {
-              localStorage.removeItem('user');
-              navigate('/login');
-            }} 
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors"
-          >
+          <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors">
             <span>↩</span> Выйти
           </button>
         </div>

@@ -1,44 +1,65 @@
 import { useState, useEffect } from 'react';
+import { getMe, updateProfile } from '../api'; // <-- Импорт API
 
 export default function AccountSettings({ role, onSave }) {
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [error, setError] = useState(null);
 
-  // Загружаем текущие данные при монтировании
+  // Загружаем данные из БД при монтировании
   useEffect(() => {
-    const savedData = localStorage.getItem(`${role}Profile`);
-    if (savedData) {
-      const parsed = JSON.parse(savedData);
-      setFirstName(parsed.firstName || '');
-      setLastName(parsed.lastName || '');
-    } else {
-      // Если нет данных, ставим дефолтные для роли
-      if (role === 'admin') {
-        setFirstName('Администратор');
-        setLastName('');
-      } else if (role === 'judge') {
-        setFirstName('Алексей');
-        setLastName('Иванов');
+    const loadUserData = async () => {
+      try {
+        const me = await getMe();
+        setFirstName(me.Имя || '');
+        setLastName(me.Фамилия || '');
+      } catch (err) {
+        console.error('Ошибка загрузки данных:', err);
+        // Если не авторизован, ставим дефолтные значения
+        if (role === 'admin') setFirstName('Администратор');
+        if (role === 'judge') setFirstName('Алексей');
+      } finally {
+        setLoading(false);
       }
-    }
+    };
+    loadUserData();
   }, [role]);
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
-    
-    const newData = { firstName, lastName };
-    
-    // Сохраняем в память
-    localStorage.setItem(`${role}Profile`, JSON.stringify(newData));
-    
-    // Показываем уведомление
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 3000);
+    setSaving(true);
+    setError(null);
 
-    // Если передали функцию onSave, вызываем её
-    if (onSave) onSave(newData);
+    try {
+      // 1. Получаем ID текущего пользователя
+      const me = await getMe();
+      
+      // 2. Отправляем данные на бэкенд
+      await updateProfile(me.id_Пользователя, {
+        firstName,
+        lastName
+      });
+      
+      // 3. Показываем успех
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 3000);
+
+      // 4. Если передали onSave, вызываем его для обновления шапки/родителя
+      if (onSave) onSave({ firstName, lastName });
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return <div className="text-center py-8 text-gray-500">Загрузка настроек...</div>;
+  }
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm max-w-lg">
@@ -47,6 +68,12 @@ export default function AccountSettings({ role, onSave }) {
       {isSaved && (
         <div className="mb-4 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200">
           Данные успешно сохранены!
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg border border-red-200">
+          Ошибка: {error}
         </div>
       )}
 
@@ -76,9 +103,12 @@ export default function AccountSettings({ role, onSave }) {
 
         <button 
           type="submit" 
-          className="px-6 py-2.5 font-medium text-white transition-colors bg-blue-600 rounded-lg hover:bg-blue-700"
+          disabled={saving}
+          className={`px-6 py-2.5 font-medium text-white transition-colors rounded-lg ${
+            saving ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
+          }`}
         >
-          Сохранить изменения
+          {saving ? 'Сохранение...' : 'Сохранить изменения'}
         </button>
       </form>
     </div>

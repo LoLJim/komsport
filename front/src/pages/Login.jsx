@@ -16,7 +16,6 @@ export default function Login() {
 
     try {
       const response = await login(email, password);
-      localStorage.setItem('user', JSON.stringify(response.user));
       
       // Распределение по ролям
       if (response.user.Роль === 'Администратор') {

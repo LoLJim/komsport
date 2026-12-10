@@ -44,15 +44,18 @@ router.post('/login', async (req, res) => {
         });
         if (!user) return res.status(401).json({ error: 'Неверный email или пароль' });
         
+        // СОХРАНЯЕМ СЕССИЮ
+        req.session.userId = user.id_Пользователя;
+        req.session.role = user.Роль;
+        
         res.json({ message: 'Успешный вход', user });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
+
 router.post('/register', async (req, res) => {
-    //  #swagger.tags = ['Auth']
-    //  #swagger.summary = 'Регистрация нового пользователя'
     try {
         const { firstName, lastName, email, password, role } = req.body;
         
@@ -66,24 +69,20 @@ router.post('/register', async (req, res) => {
             Логин: email.split('@')[0]
         });
 
-        // 2. Если это Участник, создаем для него запись в таблице Участник
+        // 2. Создаем записи в зависимых таблицах в зависимости от роли
         if (newUser.Роль === 'Участник') {
-            await Участник.create({
-                id_Пользователя: newUser.id_Пользователя,
-                // Остальные поля (рост, вес, возраст) пока пустые, 
-                // пользователь заполнит их в настройках профиля
-            });
+            await Участник.create({ id_Пользователя: newUser.id_Пользователя });
+        } else if (newUser.Роль === 'Судья') {
+            await Судья.create({ id_Пользователя: newUser.id_Пользователя, Организация: 'Не указана' });
+        } else if (newUser.Роль === 'Тренер') {
+            await Тренер.create({ id_Пользователя: newUser.id_Пользователя, Спортивная_организация: 'Не указана' });
         }
 
-        // 3. Если это Судья, можно тоже создать запись (опционально)
-        if (newUser.Роль === 'Судья') {
-            await Судья.create({
-                id_Пользователя: newUser.id_Пользователя,
-                Организация: 'Не указана'
-            });
-        }
+        // 3. СРАЗУ АВТОРИЗУЕМ (создаем сессию)
+        req.session.userId = newUser.id_Пользователя;
+        req.session.role = newUser.Роль;
         
-        res.status(201).json({ message: 'Пользователь создан', user: newUser });
+        res.status(201).json({ message: 'Пользователь создан и авторизован', user: newUser });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -498,5 +497,30 @@ router.post('/tournaments/:id/register', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
+
+router.get('/me', async (req, res) => {
+    try {
+        if (!req.session.userId) {
+            return res.status(401).json({ error: 'Не авторизован' });
+        }
+        const user = await Пользователь.findByPk(req.session.userId, {
+            attributes: { exclude: ['Пароль'] }
+        });
+        res.json(user);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+
+router.post('/logout', (req, res) => {
+    req.session.destroy((err) => {
+        if (err) return res.status(500).json({ error: 'Ошибка выхода' });
+        res.clearCookie('connect.sid'); // Очищаем куки
+        res.json({ message: 'Выход выполнен' });
+    });
+});
+
 
 module.exports = router;

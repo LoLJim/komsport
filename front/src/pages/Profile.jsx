@@ -2,15 +2,13 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import { getProfile, updateProfile, getEvents } from '../api';
+import { getMe } from '../api'; // <-- Импортируем getMe
 
 export default function Profile() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
 
-  const savedUser = localStorage.getItem('user');
-  const user = savedUser ? JSON.parse(savedUser) : null;
-  const userId = user?.id_Пользователя;
 
   // 1. Основные данные профиля
   const [profileData, setProfileData] = useState({
@@ -42,13 +40,11 @@ export default function Profile() {
 
   // ЗАГРУЗКА ДАННЫХ ПРИ ОТКРЫТИИ СТРАНИЦЫ
   useEffect(() => {
-    if (!userId) {
-      navigate('/login');
-      return;
-    }
-
+    
     const fetchData = async () => {
       try {
+        const currentUser = await getMe();
+        const userId = currentUser.id_Пользователя;
         const data = await getProfile(userId);
         
         // Берем первую команду из массива (если есть)
@@ -94,13 +90,15 @@ export default function Profile() {
 
       } catch (err) {
         console.error('Ошибка загрузки профиля:', err);
+        if (err.message.includes('авторизован')) navigate('/login');
+
       } finally {
         setLoading(false);
       }
     };
 
     fetchData();
-  }, [userId, navigate]);
+  }, [navigate]);
 
   const handleTabChange = (tabId) => {
     if (tabId === 'settings') {
@@ -108,6 +106,15 @@ export default function Profile() {
       setTeamInput(profileData.team || '');
     }
     setActiveTab(tabId);
+  };
+
+  const handleLogout = async () => {
+  try {
+    await logoutUser();
+    navigate('/login');
+  } catch (err) {
+    console.error('Ошибка выхода:', err);
+  }
   };
 
   const handleDraftChange = (e) => {
@@ -151,7 +158,8 @@ export default function Profile() {
 
     try {
       // Отправляем teamId вместо строки team
-      await updateProfile(userId, {
+      const currentUser = await getMe();
+      await updateProfile(currentUser.id_Пользователя, {
         firstName: updatedProfile.firstName,
         lastName: updatedProfile.lastName,
         age: updatedProfile.age,
@@ -178,6 +186,8 @@ export default function Profile() {
   const filteredTeams = availableTeams.filter(team => 
     team.name.toLowerCase().includes(teamInput.toLowerCase())
   );
+
+  
 
   const menuItems = [
     { id: 'profile', label: 'Профиль', icon: '👤' },
@@ -253,10 +263,7 @@ export default function Profile() {
 
         <div className="p-4 border-t border-gray-100">
           <button 
-            onClick={() => {
-              localStorage.removeItem('user');
-              navigate('/login');
-            }} 
+            onClick={handleLogout} 
             className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors"
           >
             <span>↩</span> Выйти

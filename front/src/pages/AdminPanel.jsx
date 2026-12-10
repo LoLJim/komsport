@@ -2,35 +2,42 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
-// Импортируем все нужные методы
-import { getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges } from '../api';
+import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges } from '../api';
+import { useToast } from '../context/ToastContext'; // <-- Импорт Toast
 
 export default function AdminPanel() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState(() => localStorage.getItem('adminActiveTab') || 'dashboard');
-  const [adminName, setAdminName] = useState({ firstName: 'Администратор', lastName: '' });
+  const { showToast } = useToast(); // <-- Хук уведомлений
+  
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [adminName, setAdminName] = useState({ firstName: '', lastName: '' });
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   
-  // Стейты для данных
   const [tournaments, setTournaments] = useState([]);
   const [usersList, setUsersList] = useState([]);
   const [judgesList, setJudgesList] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Поиск
   const [userSearch, setUserSearch] = useState('');
   const [judgeSearch, setJudgeSearch] = useState('');
 
-  // Загрузка профиля админа
   useEffect(() => {
-    const savedProfile = localStorage.getItem('adminProfile');
-    if (savedProfile) setAdminName(JSON.parse(savedProfile));
-  }, []);
+    const loadAdminProfile = async () => {
+      try {
+        const me = await getMe();
+        setAdminName({ firstName: me.Имя, lastName: me.Фамилия });
+      } catch (err) {
+        // Если сессии нет — кидаем на вход
+        navigate('/login');
+      }
+    };
+    loadAdminProfile();
+  }, [navigate]);
 
-  // ФУНКЦИЯ ЗАГРУЗКИ ВСЕХ ДАННЫХ
+  // 2. Загрузка всех данных
   const fetchAllData = async () => {
     setLoading(true);
     try {
@@ -40,7 +47,6 @@ export default function AdminPanel() {
         getJudges()
       ]);
 
-      // Форматируем турниры
       setTournaments(eventsData.map(t => ({
         id: t.id_Соревнования,
         title: t.Название,
@@ -54,7 +60,6 @@ export default function AdminPanel() {
         judgeId: t.id_Судьи
       })));
 
-      // Форматируем пользователей
       setUsersList(usersData.map(u => ({
         id: u.id_Пользователя,
         name: `${u.Фамилия} ${u.Имя}`,
@@ -63,11 +68,11 @@ export default function AdminPanel() {
         status: 'Активен'
       })));
 
-      // Форматируем судей
       setJudgesList(judgesData);
 
     } catch (err) {
       console.error('Ошибка загрузки данных:', err);
+      showToast('Ошибка загрузки данных', 'error');
     } finally {
       setLoading(false);
     }
@@ -75,9 +80,14 @@ export default function AdminPanel() {
 
   useEffect(() => { fetchAllData(); }, []);
 
-  const changeTab = (tabId) => {
-    setActiveTab(tabId);
-    localStorage.setItem('adminActiveTab', tabId);
+  // 3. Выход из системы
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      navigate('/login');
+    } catch (err) {
+      showToast('Ошибка выхода', 'error');
+    }
   };
 
   const openCreateModal = () => { setEditingTournament(null); setImagePreview(null); setIsModalOpen(true); };
@@ -92,7 +102,7 @@ export default function AdminPanel() {
     }
   };
 
-  // СОХРАНЕНИЕ (СОЗДАНИЕ ИЛИ РЕДАКТИРОВАНИЕ)
+  // 4. СОХРАНЕНИЕ (ЗАМЕНА ALERT НА TOAST)
   const handleSaveTournament = async (e) => {
     e.preventDefault();
     const form = e.target;
@@ -108,32 +118,31 @@ export default function AdminPanel() {
 
     try {
       if (editingTournament) {
-        // Если редактируем — отправляем PUT
         await updateTournament(editingTournament.id, tourData);
-        alert('Турнир обновлен!');
+        showToast('Турнир обновлен!', 'success');
       } else {
-        // Если создаем — отправляем POST
         await createTournament(tourData);
-        alert('Турнир создан!');
+        showToast('Турнир создан!', 'success');
       }
       
-      await fetchAllData(); // Обновляем таблицу
+      await fetchAllData();
       setIsModalOpen(false);
       setEditingTournament(null);
       setImagePreview(null);
     } catch (err) {
-      alert('Ошибка: ' + err.message);
+      showToast('Ошибка: ' + err.message, 'error');
     }
   };
 
-  // УДАЛЕНИЕ
+  // 5. УДАЛЕНИЕ (ЗАМЕНА ALERT НА TOAST)
   const handleDeleteTournament = async (id) => {
     if (window.confirm('Удалить турнир?')) {
       try {
         await deleteTournament(id);
-        await fetchAllData(); // Обновляем таблицу
+        await fetchAllData();
+        showToast('Турнир удален', 'success');
       } catch (err) {
-        alert('Ошибка при удалении: ' + err.message);
+        showToast('Ошибка при удалении: ' + err.message, 'error');
       }
     }
   };
@@ -158,7 +167,6 @@ export default function AdminPanel() {
   return (
     <div className="flex min-h-screen bg-gray-50 font-sans">
       
-      {/* Сайдбар (без изменений) */}
       <aside className="w-64 bg-white border-r border-gray-200 flex-col justify-between hidden md:flex sticky top-0 h-screen">
         <div>
           <div className="h-16 flex items-center px-6 border-b border-gray-100">
@@ -179,7 +187,7 @@ export default function AdminPanel() {
             </div>
             <nav className="space-y-1">
               {menuItems.map((item) => (
-                <button key={item.id} onClick={() => changeTab(item.id)} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'}`}>
+                <button key={item.id} onClick={() => setActiveTab(item.id)} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'}`}>
                   <span>{item.icon}</span> {item.label}
                 </button>
               ))}
@@ -187,14 +195,16 @@ export default function AdminPanel() {
           </div>
         </div>
         <div className="p-4 border-t border-gray-100">
-          <Link to="/" className="flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50"><span>↩</span> Выйти</Link>
+          {/* 6. Кнопка Выйти через сессию */}
+          <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50">
+            <span>↩</span> Выйти
+          </button>
         </div>
       </aside>
 
       <main className="flex-1 p-8">
         <div className="max-w-6xl mx-auto">
           
-          {/* ДАШБОРД */}
           {activeTab === 'dashboard' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">Админ-панель</h1>
@@ -236,7 +246,6 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {/* ТУРНИРЫ */}
           {activeTab === 'tournaments' && (
             <div>
               <div className="flex justify-between items-center mb-6">
@@ -251,7 +260,6 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {/* ПОЛЬЗОВАТЕЛИ */}
           {activeTab === 'users' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-6">Пользователи</h1>
@@ -273,7 +281,6 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {/* СУДЬИ */}
           {activeTab === 'judges' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-6">Судьи</h1>
@@ -294,12 +301,10 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {/* НАСТРОЙКИ */}
           {activeTab === 'settings' && <AccountSettings role="admin" onSave={(data) => setAdminName(data)} />}
         </div>
       </main>
 
-      {/* МОДАЛЬНОЕ ОКНО (ФОРМА) */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
           <div className="bg-white rounded-2xl p-6 w-full max-w-lg shadow-xl relative max-h-[90vh] overflow-y-auto">

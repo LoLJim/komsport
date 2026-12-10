@@ -23,16 +23,19 @@ export default function Register() {
     if (!agreeTerms) return setError('Необходимо согласиться с правилами');
 
     setLoading(true);
-    try {
-      await register({
+        try {
+      const response = await register({
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
         password: formData.password,
         role: formData.role
       });
-      alert('Регистрация успешна! Теперь войдите в систему.');
-      navigate('/login');
+      
+      if (response.user.Роль === 'Администратор') navigate('/admin');
+      else if (response.user.Роль === 'Судья') navigate('/judge');
+      else navigate('/profile');
+
     } catch (err) {
       setError(err.message);
     } finally {

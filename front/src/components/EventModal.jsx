@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { registerForTournament } from '../api'; // <-- ИМПОРТ API
+import { getMe, registerForTournament } from '../api';
 
 export default function EventModal({ event, onClose }) {
   const [loading, setLoading] = useState(false);
@@ -25,21 +26,14 @@ export default function EventModal({ event, onClose }) {
 
   // ФУНКЦИЯ ЗАПИСИ НА ТУРНИР
   const handleRegister = async () => {
-    // Достаем пользователя из localStorage
-    const savedUser = localStorage.getItem('user');
-    const user = savedUser ? JSON.parse(savedUser) : null;
-
-    if (!user) {
-      setMessage({ type: 'error', text: 'Для подачи заявки нужно войти в систему!' });
-      return;
-    }
 
     setLoading(true);
     setMessage(null);
 
     try {
       // Вызываем наш API
-      await registerForTournament(event.id, user.id_Пользователя);
+      const currentUser = await getMe(); 
+      await registerForTournament(event.id, currentUser.id_Пользователя);
       setMessage({ type: 'success', text: 'Вы успешно записаны на турнир!' });
     } catch (err) {
       setMessage({ type: 'error', text: err.message });

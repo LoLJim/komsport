@@ -174,3 +174,11 @@ export const registerForTournament = async (tournamentId, userId) => {
     body: JSON.stringify({ userId }),
   });
 };
+
+export const getMe = async () => {
+  return apiRequest('/me', { method: 'GET' });
+};
+
+export const logoutUser = async () => {
+  return apiRequest('/logout', { method: 'POST' });
+};

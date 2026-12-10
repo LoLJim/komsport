@@ -1,11 +1,15 @@
-import { useParams, useNavigate } from 'react-router-dom'; // Заменили Link на useNavigate
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { getMe } from '../api'; // <-- Импортируем getMe
 
 export default function TeamPage() {
   const { id } = useParams();
-  const navigate = useNavigate(); // Хук для навигации
+  const navigate = useNavigate();
 
-  const isAdmin = localStorage.getItem('userRole') === 'admin';
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [loading, setLoading] = useState(true);
 
+  // Захардкоженные данные (в будущем заменить на загрузку по ID)
   const teamDetails = {
     name: 'Спартак-Арена',
     subtitle: 'Любительский футбольный клуб. Москва.',
@@ -23,17 +27,38 @@ export default function TeamPage() {
     ]
   };
 
+  // Проверяем, кто залогинен (для прав админа)
+  useEffect(() => {
+    const checkRole = async () => {
+      try {
+        const me = await getMe();
+        // Устанавливаем isAdmin, если роль Администратор
+        setIsAdmin(me.Роль === 'Администратор');
+      } catch (err) {
+        // Если не авторизован, isAdmin остается false
+        setIsAdmin(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+    checkRole();
+  }, []);
+
   const getResultColor = (result) => {
     if (result === 'Победа') return 'bg-green-100 text-green-700';
     if (result === 'Ничья') return 'bg-gray-100 text-gray-700';
     return 'bg-red-100 text-red-700';
   };
 
+  // Пока проверяем сессию, показываем экран загрузки
+  if (loading) {
+    return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка...</div>;
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4 font-sans">
       <div className="max-w-4xl mx-auto">
         
-        {/* ИСПРАВЛЕНО: Кнопка "Назад" теперь возвращает историю */}
         <button onClick={() => navigate(-1)} className="text-sm text-blue-600 hover:underline mb-6 inline-flex items-center gap-1">
           ← Вернуться назад
         </button>

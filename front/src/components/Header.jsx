@@ -1,8 +1,53 @@
-import { Link, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getMe, logoutUser } from '../api'; // <-- Импортируем методы API
 
 export default function Header() {
   const location = useLocation();
+  const navigate = useNavigate();
+  
+  // Состояния для пользователя и загрузки
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Функция проверки активности сессии
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        // Пытаемся получить данные текущего пользователя из сессии
+        const data = await getMe();
+        setUser(data);
+      } catch (err) {
+        // Если ошибка (401), значит пользователь не залогинен
+        setUser(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkAuth();
+  }, [location.pathname]); // <-- ВАЖНО: проверяем сессию при каждом переходе по страницам
+
+  // Обработчик выхода
+  const handleLogout = async () => {
+    try {
+      await logoutUser(); // Уничтожаем сессию на сервере
+      setUser(null); // Сбрасываем данные в шапке
+      navigate('/'); // Перекидываем на главную
+    } catch (err) {
+      console.error('Ошибка при выходе:', err);
+    }
+  };
+
   const isActive = (path) => location.pathname === path;
+
+  // Определяем, куда вести пользователя по клику на его имя
+  const getProfileLink = () => {
+    if (!user) return '/';
+    if (user.Роль === 'Администратор') return '/admin';
+    if (user.Роль === 'Судья') return '/judge';
+    return '/profile';
+  };
 
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-50">
@@ -16,7 +61,7 @@ export default function Header() {
           <span className="text-lg font-bold text-gray-900">Компорт</span>
         </Link>
 
-        {/* Правая часть (Меню + Кнопка) */}
+        {/* Правая часть (Меню + Кнопка/Профиль) */}
         <div className="flex items-center ml-auto h-full gap-8">
           
           <nav className="hidden md:flex items-center h-full gap-6">
@@ -52,10 +97,36 @@ export default function Header() {
             </Link>
           </nav>
 
-          {/* Кнопка Войти */}
-          <Link to="/login" className="px-5 py-2 text-sm font-medium text-gray-700 transition-colors bg-gray-50 rounded-md hover:bg-gray-100 border border-gray-200">
-            Войти
-          </Link>
+          {/* БЛОК АВТОРИЗАЦИИ */}
+          {loading ? (
+            // Пока идет проверка сессии, показываем заглушку
+            <div className="w-20 h-9 bg-gray-100 animate-pulse rounded-md"></div>
+          ) : user ? (
+            // Если пользователь залогинен
+            <div className="flex items-center gap-4">
+              <Link 
+                to={getProfileLink()} 
+                className="text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors flex items-center gap-2"
+              >
+                <div className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold">
+                  {user.Имя?.[0]}{user.Фамилия?.[0]}
+                </div>
+                <span className="hidden sm:block">Привет, {user.Имя}!</span>
+              </Link>
+              
+              <button 
+                onClick={handleLogout}
+                className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-md hover:bg-red-100 border border-red-100 transition-colors"
+              >
+                Выйти
+              </button>
+            </div>
+          ) : (
+            // Если сессии нет
+            <Link to="/login" className="px-5 py-2 text-sm font-medium text-gray-700 transition-colors bg-gray-50 rounded-md hover:bg-gray-100 border border-gray-200">
+              Войти
+            </Link>
+          )}
         </div>
       </div>
     </header>
