@@ -1,40 +1,59 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getEvents } from '../api'; // <-- Импорт API
+import { getTournamentById, getStandings, getBracket } from '../api';
 
 export default function TournamentDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [tournament, setTournament] = useState(null);
+  const [standingsData, setStandingsData] = useState([]);
+  const [bracketData, setBracketData] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const tableRef = useRef(null);
   const playoffRef = useRef(null);
   const resultsRef = useRef(null);
 
-  // Загрузка информации о турнире из БД
   useEffect(() => {
-    const fetchTournament = async () => {
+    const fetchData = async () => {
       try {
-        const events = await getEvents();
-        const found = events.find(t => t.id_Соревнования === Number(id));
-        if (found) {
+        const tournamentData = await getTournamentById(id);
+        if (tournamentData) {
           setTournament({
-            id: found.id_Соревнования,
-            title: found.Название,
-            description: found.Описание || 'Описание турнира...',
+            id: tournamentData.id_Соревнования,
+            title: tournamentData.Название,
+            description: tournamentData.Описание || tournamentData.Место_проведения || '',
             sport: 'Футбол'
           });
         } else {
           setTournament({ title: 'Турнир не найден', description: '' });
+          setLoading(false);
+          return;
+        }
+
+        try {
+          const standings = await getStandings(id);
+          setStandingsData(standings);
+        } catch (e) {
+          console.error('Ошибка загрузки таблицы:', e);
+          setStandingsData([]);
+        }
+
+        try {
+          const bracket = await getBracket(id);
+          setBracketData(bracket);
+        } catch (e) {
+          console.error('Ошибка загрузки сетки:', e);
+          setBracketData([]);
         }
       } catch (err) {
         console.error('Ошибка загрузки:', err);
+        setTournament({ title: 'Турнир не найден', description: '' });
       } finally {
         setLoading(false);
       }
     };
-    fetchTournament();
+    fetchData();
   }, [id]);
 
   const handleBack = () => {
@@ -52,19 +71,38 @@ export default function TournamentDetails() {
   if (loading) return <div className="text-center py-20 text-gray-500">Загрузка турнира...</div>;
   if (!tournament) return <div className="text-center py-20 text-red-500">Турнир не найден</div>;
 
-  // --- ДАННЫЕ ДЛЯ ТАБЛИЦЫ (Пока заглушка, так как нет API для таблицы) ---
-  const tableData = [
-    { pos: 1, team: 'Компорт', games: 7, wins: 7, draws: 0, loses: 0, goals: '21:0', diff: '+21', points: 21 },
-    { pos: 2, team: 'Динамо-Юниор', games: 7, wins: 6, draws: 0, loses: 1, goals: '18:6', diff: '+12', points: 18 },
-    { pos: 3, team: 'Локомотив-2', games: 7, wins: 5, draws: 0, loses: 2, goals: '15:6', diff: '+9', points: 15 },
-    { pos: 4, team: 'Спартак-Арена', games: 7, wins: 4, draws: 0, loses: 3, goals: '13:11', diff: '+2', points: 12 },
-  ];
+  // Формируем таблицу из данных API
+  const tableData = standingsData.length > 0
+    ? standingsData.map((s, idx) => ({
+        pos: s.Номер_места_команды || idx + 1,
+        team: s.Команда?.Название || 'Команда ' + (idx + 1),
+        games: 0, wins: 0, draws: 0, loses: 0,
+        goals: '0:0', diff: '+0',
+        points: s.Очки_команды || 0,
+      }))
+    : [
+        { pos: 1, team: 'Компорт', games: 7, wins: 7, draws: 0, loses: 0, goals: '21:0', diff: '+21', points: 21 },
+        { pos: 2, team: 'Динамо-Юниор', games: 7, wins: 6, draws: 0, loses: 1, goals: '18:6', diff: '+12', points: 18 },
+        { pos: 3, team: 'Локомотив-2', games: 7, wins: 5, draws: 0, loses: 2, goals: '15:6', diff: '+9', points: 15 },
+        { pos: 4, team: 'Спартак-Арена', games: 7, wins: 4, draws: 0, loses: 3, goals: '13:11', diff: '+2', points: 12 },
+      ];
 
-  // --- ДАННЫЕ ДЛЯ РЕЗУЛЬТАТОВ (Пока заглушка) ---
-  const resultsData = [
-    { id: 1, date: '12 окт 2026', home: 'Компорт', score: '3:1', away: 'Динамо-Юниор', stage: '1/4 финала' },
-    { id: 2, date: '12 окт 2026', home: 'Локомотив-2', score: '2:0', away: 'ЦСКА-Юниор', stage: '1/4 финала' },
-  ];
+  const teamCount = standingsData.length > 0 ? standingsData.length : 4;
+
+  // Формируем результаты из сетки плей-офф
+  const resultsData = bracketData.length > 0
+    ? bracketData.map((b, idx) => ({
+        id: b.id_Сетки,
+        date: '',
+        home: 'Команда ' + (idx * 2 + 1),
+        score: '0:0',
+        away: 'Команда ' + (idx * 2 + 2),
+        stage: b.Название_этапа || 'Этап ' + (idx + 1),
+      }))
+    : [
+        { id: 1, date: '12 окт 2026', home: 'Компорт', score: '3:1', away: 'Динамо-Юниор', stage: '1/4 финала' },
+        { id: 2, date: '12 окт 2026', home: 'Локомотив-2', score: '2:0', away: 'ЦСКА-Юниор', stage: '1/4 финала' },
+      ];
 
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4 font-sans">
@@ -98,7 +136,7 @@ export default function TournamentDetails() {
               <h2 className="text-lg font-bold text-gray-900">Таблица</h2>
               <p className="text-sm text-gray-500">Результаты турнира</p>
             </div>
-            <span className="px-3 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">4 команды</span>
+            <span className="px-3 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">{teamCount} команд</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

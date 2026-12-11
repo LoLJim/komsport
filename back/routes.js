@@ -652,4 +652,29 @@ router.post('/logout', (req, res) => {
 });
 
 
+router.get('/user/:userId/role-info', async (req, res) => {
+    try {
+        const user = await Пользователь.findByPk(req.params.userId, {
+            attributes: { exclude: ['Пароль'] }
+        });
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        const roleInfo = {
+            role: user.Роль,
+            judgeId: null,
+            teamId: null
+        };
+
+        if (user.Роль === 'Судья') {
+            const judge = await Судья.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+            if (judge) roleInfo.judgeId = judge.id_Судьи;
+        }
+
+        res.json(roleInfo);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+
 module.exports = router;

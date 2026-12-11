@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents } from '../api';
-import { getMe } from '../api'; // <-- Импортируем getMe
+import { getProfile, updateProfile, getEvents, getMe, logoutUser, getAllTeams } from '../api';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -29,14 +28,8 @@ export default function Profile() {
     { label: "Наград", value: 0 },
   ]);
 
-  // Список команд для автодополнения (в будущем можно загружать с бэкенда)
-  const availableTeams = [
-    { id: 1, name: "Спартак" },
-    { id: 2, name: "Динамо" },
-    { id: 3, name: "ФК Юность" },
-    { id: 4, name: "Локомотив" },
-    { id: 5, name: "ЦСКА" },
-  ];
+  // Список команд для автодополнения (загружается с бэкенда)
+  const [availableTeams, setAvailableTeams] = useState([]);
 
   // ЗАГРУЗКА ДАННЫХ ПРИ ОТКРЫТИИ СТРАНИЦЫ
   useEffect(() => {
@@ -87,6 +80,15 @@ export default function Profile() {
           { label: "Побед", value: 8 }, 
           { label: "Наград", value: 3 },
         ]);
+
+        // Загружаем список команд
+        try {
+          const teams = await getAllTeams();
+          setAvailableTeams(teams.map(t => ({ id: t.id_Команды, name: t.Название })));
+        } catch (e) {
+          console.error('Ошибка загрузки команд:', e);
+          setAvailableTeams([]);
+        }
 
       } catch (err) {
         console.error('Ошибка загрузки профиля:', err);

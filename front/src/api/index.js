@@ -197,3 +197,8 @@ export const getPlayerDetails = async (playerId) => {
 export const getTournamentById = async (id) => {
   return apiRequest(`/tournaments/${id}`, { method: 'GET' });
 };
+
+// --- ИНФОРМАЦИЯ О РОЛИ ПОЛЬЗОВАТЕЛЯ ---
+export const getUserRoleInfo = async (userId) => {
+  return apiRequest(`/user/${userId}/role-info`, { method: 'GET' });
+};

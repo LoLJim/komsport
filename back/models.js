@@ -54,6 +54,15 @@ const Судья = sequelize.define('Судья', {
     id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' }
 }, { tableName: 'Судья' });
 
+const Тренер = sequelize.define('Тренер', {
+    id_Тренера: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Тренера' },
+    id_Пользователя: { type: DataTypes.INTEGER, unique: true, field: 'id_Пользователя' },
+    Дата_регистрации: { type: DataTypes.DATEONLY, field: 'Дата_регистрации' },
+    Дата_посл_изменения_профиля: { type: DataTypes.DATEONLY, field: 'Дата_посл_изменения_профиля' },
+    id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
+    Спортивная_организация: { type: DataTypes.STRING, field: 'Спортивная_организация' }
+}, { tableName: 'Тренер' });
+
 const Команда = sequelize.define('Команда', {
     id_Команды: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Команды' },
     Название: { type: DataTypes.STRING, allowNull: false, field: 'Название' },
@@ -152,6 +161,12 @@ const Победители_среди_команд = sequelize.define('Побе�
 Пользователь.hasOne(Судья, { foreignKey: 'id_Пользователя' });
 Судья.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
 
+Пользователь.hasOne(Тренер, { foreignKey: 'id_Пользователя' });
+Тренер.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
+
+Команда.hasOne(Тренер, { foreignKey: 'id_Тренера' });
+Тренер.belongsTo(Команда, { foreignKey: 'id_Тренера' });
+
 Соревнование.hasMany(Турнирная_Сетка, { foreignKey: 'id_Соревнования' });
 Турнирная_Сетка.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
 
@@ -160,6 +175,7 @@ module.exports = {
     Пользователь,
     Участник,
     Судья,
+    Тренер,
     Команда,
     Соревнование,
     Турнирная_Сетка,

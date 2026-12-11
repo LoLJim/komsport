@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, getJudgeMatches, logoutUser } from '../api';
+import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser } from '../api';
 
 export default function JudgePanel() {
   const navigate = useNavigate();
@@ -21,10 +21,9 @@ export default function JudgePanel() {
         const me = await getMe();
         setJudgeName({ firstName: me.Имя, lastName: me.Фамилия });
         
-        // 2. ВАЖНО: На бэкенде getJudgeMatches ждет id_Судьи, а не id_Пользователя.
-        // Пока у нас в БД один судья (id_Судьи = 1), используем его.
-        // В будущем нужно будет добавить API для получения id_Судьи по id_Пользователя.
-        const currentJudgeId = 1; 
+        // 2. Получаем judgeId из API по userId
+        const roleInfo = await getUserRoleInfo(me.id_Пользователя);
+        const currentJudgeId = roleInfo.judgeId || 1;
         setJudgeId(currentJudgeId);
 
         // 3. Загружаем матчи
