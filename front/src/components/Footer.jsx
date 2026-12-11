@@ -10,7 +10,7 @@ export default function Footer() {
           <div className="max-w-xs">
             <div className="flex items-center gap-2 mb-4">
               <div className="flex items-center justify-center w-8 h-8 font-bold bg-blue-600 rounded-md">A</div>
-              <span className="text-xl font-bold tracking-wide">Компорт</span>
+              <span className="text-xl font-bold tracking-wide">Комспорт</span>
             </div>
             <p className="text-sm leading-relaxed text-gray-400">
               Портал для любительского спорта. Новости, турниры и результаты со всех уголков города.
@@ -34,7 +34,7 @@ export default function Footer() {
         <hr className="border-t border-gray-700/50 mb-6" />
 
         <div className="flex flex-col justify-between text-xs text-gray-500 md:flex-row gap-4">
-          <p>© 2026 Компорт. Все права защищены.</p>
+          <p>© 2026 Комспорт. Все права защищены.</p>
           <div className="flex gap-6">
             <Link to="/privacy" className="transition-colors hover:text-gray-300">Политика конфиденциальности</Link>
             <Link to="/terms" className="transition-colors hover:text-gray-300">Пользовательское соглашение</Link>

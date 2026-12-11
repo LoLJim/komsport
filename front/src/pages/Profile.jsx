@@ -227,7 +227,7 @@ export default function Profile() {
               <div className="flex items-center justify-center w-7 h-7 bg-blue-600 rounded-md">
                 <span className="text-sm font-bold text-white">A</span>
               </div>
-              <span className="text-lg font-bold text-gray-900">Компорт</span>
+              <span className="text-lg font-bold text-gray-900">Комспорт</span>
             </Link>
           </div>
 

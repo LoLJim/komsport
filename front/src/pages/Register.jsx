@@ -49,7 +49,7 @@ export default function Register() {
       <div className="w-full max-w-md p-8 bg-white border border-gray-100 rounded-2xl shadow-sm relative">
         <div className="flex items-center gap-2 mb-8">
           <div className="flex items-center justify-center w-8 h-8 bg-blue-600 rounded-md"><span className="text-sm font-bold text-white">A</span></div>
-          <span className="text-xl font-bold text-gray-900">Компорт</span>
+          <span className="text-xl font-bold text-gray-900">Комспорт</span>
         </div>
         <h1 className="mb-2 text-3xl font-bold text-gray-900">Регистрация в системе</h1>
         
