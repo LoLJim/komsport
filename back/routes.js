@@ -676,5 +676,59 @@ router.get('/user/:userId/role-info', async (req, res) => {
     }
 });
 
+// --- БЛОКИРОВКА / РАЗБЛОКИРОВКА ПОЛЬЗОВАТЕЛЯ ---
+router.put('/admin/users/:id/status', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить статус пользователя'
+    try {
+        const { status } = req.body; // 'Активен' или 'Заблокирован'
+        const user = await Пользователь.findByPk(req.params.id);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        await user.update({ Статус_пользователя: status });
+        res.json({ message: 'Статус обновлен', user });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// --- УДАЛЕНИЕ ПОЛЬЗОВАТЕЛЯ (И ВСЕХ ЕГО ЗАПИСЕЙ) ---
+router.delete('/admin/users/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить пользователя'
+    try {
+        const userId = req.params.id;
+        const user = await Пользователь.findByPk(userId);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        // 1. Если это Участник — удаляем его связи
+        const participant = await Участник.findOne({ where: { id_Пользователя: userId } });
+        if (participant) {
+            await Участник_в_соревновании.destroy({ where: { id_Участника: participant.id_Участника } });
+            await Состоит_в_команде.destroy({ where: { id_Участника: participant.id_Участника } });
+            await participant.destroy();
+        }
+
+        // 2. Если это Судья
+        const judge = await Судья.findOne({ where: { id_Пользователя: userId } });
+        if (judge) {
+            await judge.destroy();
+        }
+
+        // 3. Если это Тренер
+        const trainer = await Тренер.findOne({ where: { id_Пользователя: userId } });
+        if (trainer) {
+            await trainer.destroy();
+        }
+
+        // 4. Удаляем самого пользователя
+        await user.destroy();
+        res.json({ message: 'Пользователь удален' });
+    } catch (error) {
+        console.error('ОШИБКА УДАЛЕНИЯ:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 
 module.exports = router;

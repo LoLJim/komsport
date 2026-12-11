@@ -2,8 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges } from '../api';
-import { useToast } from '../context/ToastContext'; // <-- Импорт Toast
+import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser } from '../api';import { useToast } from '../context/ToastContext'; // <-- Импорт Toast
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -88,6 +87,29 @@ export default function AdminPanel() {
     } catch (err) {
       showToast('Ошибка выхода', 'error');
     }
+  };
+
+  const handleBlockUser = async (user) => {
+      const newStatus = user.status === 'Активен' ? 'Заблокирован' : 'Активен';
+      try {
+          await updateUserStatus(user.id, newStatus);
+          await fetchAllData(); // Обновляем список
+          showToast(`Пользователь ${newStatus === 'Активен' ? 'разблокирован' : 'заблокирован'}`, 'success');
+      } catch (err) {
+          showToast('Ошибка: ' + err.message, 'error');
+      }
+  };
+
+  const handleDeleteUser = async (userId) => {
+      if (window.confirm('Удалить пользователя? Это действие необратимо.')) {
+          try {
+              await deleteUser(userId);
+              await fetchAllData();
+              showToast('Пользователь удален', 'success');
+          } catch (err) {
+              showToast('Ошибка при удалении: ' + err.message, 'error');
+          }
+      }
   };
 
   const openCreateModal = () => { setEditingTournament(null); setImagePreview(null); setIsModalOpen(true); };
@@ -261,24 +283,54 @@ export default function AdminPanel() {
           )}
 
           {activeTab === 'users' && (
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900 mb-6">Пользователи</h1>
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-                <input type="text" placeholder="Поиск..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} className="w-full max-w-md px-4 py-2 mb-6 border rounded-lg" />
-                <table className="w-full text-left border-collapse">
-                  <thead><tr className="border-b text-sm text-gray-500"><th className="pb-3">Пользователь</th><th className="pb-3">Роль</th><th className="pb-3">Статус</th></tr></thead>
-                  <tbody>
-                    {usersList.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase())).map((u) => (
-                      <tr key={u.id} className="border-b hover:bg-gray-50">
-                        <td className="py-4"><div className="font-medium text-gray-900">{u.name}</div><div className="text-sm text-gray-500">{u.email}</div></td>
-                        <td className="py-4 text-sm text-gray-600">{u.role}</td>
-                        <td className="py-4"><span className={`px-2 py-1 rounded text-xs font-medium ${getStatusColor(u.status)}`}>{u.status}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div>
+                  <h1 className="text-2xl font-bold text-gray-900 mb-6">Пользователи</h1>
+                  <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+                      <input type="text" placeholder="Поиск..." value={userSearch} onChange={(e) => setUserSearch(e.target.value)} className="w-full max-w-md px-4 py-2 mb-6 border rounded-lg" />
+                      <table className="w-full text-left border-collapse">
+                          <thead>
+                              <tr className="border-b text-sm text-gray-500">
+                                  <th className="pb-3">Пользователь</th>
+                                  <th className="pb-3">Роль</th>
+                                  <th className="pb-3">Статус</th>
+                                  <th className="pb-3 text-right">Действия</th>
+                              </tr>
+                          </thead>
+                          <tbody>
+                              {usersList.filter(u => u.name.toLowerCase().includes(userSearch.toLowerCase())).map((u) => (
+                                  <tr key={u.id} className="border-b hover:bg-gray-50">
+                                      <td className="py-4">
+                                          <div className="font-medium text-gray-900">{u.name}</div>
+                                          <div className="text-sm text-gray-500">{u.email}</div>
+                                      </td>
+                                      <td className="py-4 text-sm text-gray-600">{u.role}</td>
+                                      <td className="py-4">
+                                          <span className={`px-2 py-1 rounded text-xs font-medium ${u.status === 'Заблокирован' ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'}`}>
+                                              {u.status}
+                                          </span>
+                                      </td>
+                                      <td className="py-4 text-right">
+                                          <button 
+                                              onClick={() => handleBlockUser(u)}
+                                              className={`px-3 py-1 text-xs font-medium rounded mr-2 ${
+                                                  u.status === 'Заблокирован' ? 'text-green-600 bg-green-50 hover:bg-green-100' : 'text-orange-600 bg-orange-50 hover:bg-orange-100'
+                                              }`}
+                                          >
+                                              {u.status === 'Заблокирован' ? 'Разблокировать' : 'Заблокировать'}
+                                          </button>
+                                          <button 
+                                              onClick={() => handleDeleteUser(u.id)}
+                                              className="px-3 py-1 text-xs font-medium text-red-600 bg-red-50 rounded hover:bg-red-100"
+                                          >
+                                              Удалить
+                                          </button>
+                                      </td>
+                                  </tr>
+                              ))}
+                          </tbody>
+                      </table>
+                  </div>
               </div>
-            </div>
           )}
 
           {activeTab === 'judges' && (

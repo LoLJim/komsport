@@ -202,3 +202,15 @@ export const getTournamentById = async (id) => {
 export const getUserRoleInfo = async (userId) => {
   return apiRequest(`/user/${userId}/role-info`, { method: 'GET' });
 };
+
+// --- УПРАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯМИ (АДМИН) ---
+export const updateUserStatus = async (userId, status) => {
+  return apiRequest(`/admin/users/${userId}/status`, {
+    method: 'PUT',
+    body: JSON.stringify({ status }),
+  });
+};
+
+export const deleteUser = async (userId) => {
+  return apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
+};
