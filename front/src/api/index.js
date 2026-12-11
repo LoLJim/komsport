@@ -182,3 +182,18 @@ export const getMe = async () => {
 export const logoutUser = async () => {
   return apiRequest('/logout', { method: 'POST' });
 };
+
+// --- ИНФОРМАЦИЯ О КОМАНДЕ (ДЕТАЛИ) ---
+export const getTeamDetails = async (teamId) => {
+  return apiRequest(`/teams/${teamId}/details`, { method: 'GET' });
+};
+
+// --- ИНФОРМАЦИЯ ОБ ИГРОКЕ ---
+export const getPlayerDetails = async (playerId) => {
+  return apiRequest(`/players/${playerId}`, { method: 'GET' });
+};
+
+// --- ПОЛУЧИТЬ ИНФОРМАЦИЮ О ТУРНИРЕ ---
+export const getTournamentById = async (id) => {
+  return apiRequest(`/tournaments/${id}`, { method: 'GET' });
+};

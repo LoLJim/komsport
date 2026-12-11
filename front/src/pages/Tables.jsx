@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getEvents } from '../api'; // <-- Импорт API
+import { getEvents } from '../api'; // <-- API
 
 export default function Tables() {
   const navigate = useNavigate();
@@ -12,7 +12,6 @@ export default function Tables() {
     const fetchEvents = async () => {
       try {
         const data = await getEvents();
-        // Форматируем под формат EventCard
         const formatted = data.map(t => ({
           id: t.id_Соревнования,
           title: t.Название,
@@ -26,13 +25,17 @@ export default function Tables() {
         }));
         setTournaments(formatted);
       } catch (err) {
-        console.error('Ошибка загрузки:', err);
+        console.error('Ошибка загрузки турниров:', err);
       } finally {
         setLoading(false);
       }
     };
     fetchEvents();
   }, []);
+
+  if (loading) {
+    return <div className="text-center py-20 text-gray-500">Загрузка турниров...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4 font-sans">
@@ -43,29 +46,24 @@ export default function Tables() {
           <p className="text-gray-500">Выберите турнир, чтобы посмотреть таблицу и результаты</p>
         </div>
 
-        {loading ? (
-          <div className="text-center py-20 text-gray-500">Загрузка турниров...</div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {tournaments.map((tour) => (
-              <div key={tour.id} className="relative group">
-                <EventCard 
-                  event={tour} 
-                  isAdminView={false} 
-                  onDetailsClick={() => {}} 
-                />
-                {/* Ссылка-перекрытие, чтобы вся карточка была кликабельной */}
-                <Link 
-                  to={`/tables/${tour.id}`} 
-                  className="absolute inset-0 z-10"
-                  title="Посмотреть таблицу"
-                ></Link>
-              </div>
-            ))}
-          </div>
-        )}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {tournaments.map((tour) => (
+            <div key={tour.id} className="relative group">
+              <EventCard 
+                event={tour} 
+                isAdminView={false} 
+                onDetailsClick={() => {}} 
+              />
+              <Link 
+                to={`/tables/${tour.id}`} 
+                className="absolute inset-0 z-10"
+                title="Посмотреть таблицу"
+              ></Link>
+            </div>
+          ))}
+        </div>
 
-        {!loading && tournaments.length === 0 && (
+        {tournaments.length === 0 && (
           <div className="text-center py-20 bg-white rounded-xl border border-gray-200">
             <p className="text-gray-500">Пока нет доступных турниров.</p>
           </div>

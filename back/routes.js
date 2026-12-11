@@ -10,7 +10,8 @@ const {
     Таблица_Участников, 
     Участник_в_соревновании,
     Судья,
-    Состоит_в_команде // <--- ДОБАВИТЬ СЮДА
+    Состоит_в_команде,
+    Тренер
 } = require('./models');
 
 // =====================================================================
@@ -165,6 +166,120 @@ router.get('/teams/:teamId', async (req, res) => {
     }
 });
 
+
+router.get('/teams/:teamId/details', async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Детальная информация о команде'
+    try {
+        const team = await Команда.findByPk(req.params.teamId, {
+            include: [
+                {
+                    model: Тренер,
+                    include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя', 'Отчество'] }]
+                },
+                {
+                    model: Участник,
+                    through: { attributes: ['Роль_в_команде'] }, // Достаем роль из связующей таблицы
+                    include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
+                }
+            ]
+        });
+
+        if (!team) {
+            return res.status(404).json({ error: 'Команда не найдена' });
+        }
+
+        // Форматируем ответ для фронтенда
+        const response = {
+            id: team.id_Команды,
+            name: team.Название,
+            sport: team.id_Вида_Спорта === 1 ? 'Футбол' : 'Плавание', // Упрощенно
+            subtitle: 'Любительский спортивный клуб.',
+            coach: team.Тренер && team.Тренер.Пользователь ? {
+                firstName: team.Тренер.Пользователь.Имя,
+                lastName: team.Тренер.Пользователь.Фамилия,
+                rank: 'Тренер', // В БД пока нет поля разряда тренера
+                experience: `${team.Тренер.Возраст || 30} лет`
+            } : null,
+            players: team.Участникs ? team.Участникs.map(p => ({
+                id: p.id_Участника,
+                name: `${p.Пользователь?.Фамилия || ''} ${p.Пользователь?.Имя || ''}`.trim(),
+                role: p.Состоит_в_команде?.Роль_в_команде || 'Игрок',
+                number: p.id_Участника, // В БД нет номера игрока, используем ID как заглушку
+                avatar: `${p.Пользователь?.Имя?.[0] || ''}${p.Пользователь?.Фамилия?.[0] || ''}`
+            })) : [],
+            history: [] // Заготовка на будущее (пока матчей в БД нет)
+        };
+
+        res.json(response);
+    } catch (error) {
+        console.error('Ошибка получения деталей команды:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+
+router.get('/players/:id', async (req, res) => {
+    //  #swagger.tags = ['Players']
+    //  #swagger.summary = 'Детальная информация об игроке'
+    try {
+        const player = await Участник.findByPk(req.params.id, {
+            include: [
+                { 
+                    model: Пользователь, 
+                    attributes: ['Фамилия', 'Имя', 'Отчество'] 
+                },
+                { 
+                    model: Команда, 
+                    through: { attributes: [] } 
+                },
+                { 
+                    model: Соревнование, 
+                    through: { attributes: [] } 
+                }
+            ]
+        });
+
+        if (!player) {
+            return res.status(404).json({ error: 'Игрок не найден' });
+        }
+
+        // Форматируем ответ для фронтенда
+        const response = {
+            id: player.id_Участника,
+            name: `${player.Пользователь?.Фамилия || ''} ${player.Пользователь?.Имя || ''}`.trim(),
+            role: 'Участник',
+            age: player.Возраст,
+            rank: player.Спортивный_разряд || 'Не указан',
+            gender: player.Пол || 'Не указан',
+            height: player.Рост,
+            weight: player.Вес,
+            team: player.Командаs?.[0]?.Название || null, // Связь many-to-many
+            teamId: player.Командаs?.[0]?.id_Команды || null,
+            // Заготовка для истории турниров (пока нет таблиц результатов)
+            tournamentsHistory: player.Соревнованияs?.map(t => ({
+                id: t.id_Соревнования,
+                title: t.Название,
+                date: t.Дата_проведения,
+                place: 'Участник', 
+                status: 'Завершен' 
+            })) || [],
+            // Статистика (демо, так как нет полей голов/побед в БД)
+            stats: [
+                { label: "Игр сыграно", value: player.Соревнованияs?.length || 0 },
+                { label: "Голов", value: 0 }, 
+                { label: "Побед", value: 0 }, 
+                { label: "Наград", value: 0 },
+            ]
+        };
+
+        res.json(response);
+    } catch (error) {
+        console.error('Ошибка получения данных игрока:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 // =====================================================================
 // 5. АДМИН-ПАНЕЛЬ (Экран Админ)
 // =====================================================================
@@ -237,6 +352,20 @@ router.get('/tournaments/:id/standings', async (req, res) => {
             order: [['Номер_места_команды', 'ASC']]
         });
         res.json(standings);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/tournaments/:id', async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Информация о турнире'
+    try {
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) {
+            return res.status(404).json({ error: 'Турнир не найден' });
+        }
+        res.json(tournament);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
