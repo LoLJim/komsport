@@ -101,25 +101,21 @@ router.post('/register', async (req, res) => {
 router.get('/events', async (req, res) => {
     try {
         const events = await Соревнование.findAll({
-            include: [
-                { 
-                    model: Вид_спорта, 
-                    attributes: ['Название_вида'] 
-                },
-                { 
-                    model: Участник, 
-                    attributes: [] // Не нужны поля участников, только считаем
-                }
-            ],
-            attributes: {
-                include: [
-                    [sequelize.fn('COUNT', sequelize.col('Участникs.id_Участника')), 'registeredCount']
-                ]
-            },
-            group: ['Соревнование.id_Соревнования', 'Вид_спорта.id_Вида_Спорта'],
             order: [['Дата_проведения', 'DESC']]
         });
-        res.json(events);
+
+        // Для каждого турнира считаем участников через нашу модель напрямую
+        const result = await Promise.all(events.map(async (e) => {
+            const count = await Участник_в_соревновании.count({
+                where: { id_Соревнования: e.id_Соревнования }
+            });
+            return {
+                ...e.toJSON(),
+                registeredCount: count
+            };
+        }));
+
+        res.json(result);
     } catch (error) {
         console.error('ОШИБКА EVENTS:', error);
         res.status(500).json({ error: error.message });

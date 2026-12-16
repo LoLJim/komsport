@@ -25,12 +25,20 @@ const Пользователь = sequelize.define('Пользователь', {
     Фамилия: { type: DataTypes.STRING, allowNull: false, field: 'Фамилия' },
     Имя: { type: DataTypes.STRING, allowNull: false, field: 'Имя' },
     Отчество: { type: DataTypes.STRING, field: 'Отчество' },
-    Email: { type: DataTypes.STRING, allowNull: false, field: 'email' }, 
+    Email: { type: DataTypes.STRING, allowNull: false, field: 'email' },
     Email_Подтвержден: { type: DataTypes.BOOLEAN, defaultValue: false, field: 'email_Подтвержден' },
     Роль: { type: DataTypes.STRING, validate: { isIn: [['Администратор', 'Судья', 'Тренер', 'Участник']] }, field: 'Роль' },
     Статус_пользователя: { type: DataTypes.STRING, defaultValue: 'Активен', field: 'Статус_пользователя' },
     Дата_регистрации: { type: DataTypes.DATEONLY, defaultValue: DataTypes.NOW, field: 'Дата_регистрации' }
 }, { tableName: 'Пользователь' });
+
+// НОВАЯ модель: Вид спорта
+const Вид_спорта = sequelize.define('Вид_спорта', {
+    id_Вида_Спорта: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Вида_Спорта' },
+    Название_вида: { type: DataTypes.STRING, field: 'Название_вида' },
+    Описание_вида: { type: DataTypes.TEXT, field: 'Описание_вида' },
+    id_Шаблона: { type: DataTypes.INTEGER, field: 'id_Шаблона' }
+}, { tableName: 'Вид_спорта' });
 
 const Участник = sequelize.define('Участник', {
     id_Участника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Участника' },
@@ -118,7 +126,6 @@ const Участник_в_соревновании = sequelize.define('Учас�
     id_Соревнования: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Соревнования' }
 }, { tableName: 'Участник_в_соревновании', timestamps: false });
 
-// Связь участника и команды
 const Состоит_в_команде = sequelize.define('Состоит_в_команде', {
     id_Команды: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Команды' },
     id_Участника: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Участника' },
@@ -128,13 +135,11 @@ const Состоит_в_команде = sequelize.define('Состоит_в_к�
     Причина_ухода: { type: DataTypes.TEXT, field: 'Причина_ухода' }
 }, { tableName: 'Состоит_в_команде', timestamps: false });
 
-// Запись команды на соревнование
 const Команда_в_соревновании = sequelize.define('Команда_в_соревновании', {
     id_Команды: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Команды' },
     id_Соревнования: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Соревнования' }
 }, { tableName: 'Команда_в_соревновании', timestamps: false });
 
-// Победители
 const Победители_среди_участников = sequelize.define('Победители_среди_участников', {
     id_ТаблицаУчастника: { type: DataTypes.INTEGER, field: 'id_ТаблицаУчастника' },
     id_Соревнования: { type: DataTypes.INTEGER, field: 'id_Соревнования' },
@@ -149,19 +154,11 @@ const Победители_среди_команд = sequelize.define('Побе�
     id_Судьи: { type: DataTypes.INTEGER, field: 'id_Судьи' }
 }, { tableName: 'Победители_среди_команд', timestamps: false });
 
+// =====================================================================
+// АССОЦИАЦИИ (все связи между моделями)
+// =====================================================================
 
-
-
-// --- ДОБАВЛЯЕМ СВЯЗИ ---
-// Участник и Команда (многие ко многим через Состоит_в_команде)
-Участник.belongsToMany(Команда, { through: Состоит_в_команде, foreignKey: 'id_Участника' });
-Команда.belongsToMany(Участник, { through: Состоит_в_команде, foreignKey: 'id_Команды' });
-
-// Соревнование и Команда (многие ко многим через Команда_в_соревновании)
-Соревнование.belongsToMany(Команда, { through: Команда_в_соревновании, foreignKey: 'id_Соревнования' });
-Команда.belongsToMany(Соревнование, { through: Команда_в_соревновании, foreignKey: 'id_Команды' });
-
-// --- СВЯЗИ ---
+// --- Пользователь <-> роли ---
 Пользователь.hasOne(Участник, { foreignKey: 'id_Пользователя' });
 Участник.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
 
@@ -171,15 +168,98 @@ const Победители_среди_команд = sequelize.define('Побе�
 Пользователь.hasOne(Тренер, { foreignKey: 'id_Пользователя' });
 Тренер.belongsTo(Пользователь, { foreignKey: 'id_Пользователя' });
 
-Команда.hasOne(Тренер, { foreignKey: 'id_Тренера' });
-Тренер.belongsTo(Команда, { foreignKey: 'id_Тренера' });
+// --- Вид спорта ---
+Вид_спорта.hasMany(Соревнование, { foreignKey: 'id_Вида_Спорта' });
+Соревнование.belongsTo(Вид_спорта, { foreignKey: 'id_Вида_Спорта' });
 
+Вид_спорта.hasMany(Участник, { foreignKey: 'id_Вида_Спорта' });
+Участник.belongsTo(Вид_спорта, { foreignKey: 'id_Вида_Спорта' });
+
+Вид_спорта.hasMany(Команда, { foreignKey: 'id_Вида_Спорта' });
+Команда.belongsTo(Вид_спорта, { foreignKey: 'id_Вида_Спорта' });
+
+Вид_спорта.hasMany(Судья, { foreignKey: 'id_Вида_Спорта' });
+Судья.belongsTo(Вид_спорта, { foreignKey: 'id_Вида_Спорта' });
+
+Вид_спорта.hasMany(Тренер, { foreignKey: 'id_Вида_Спорта' });
+Тренер.belongsTo(Вид_спорта, { foreignKey: 'id_Вида_Спорта' });
+
+// --- Тренер <-> Участник, Команда (FK id_Тренера в Участник и Команда) ---
+Тренер.hasMany(Участник, { foreignKey: 'id_Тренера' });
+Участник.belongsTo(Тренер, { foreignKey: 'id_Тренера' });
+
+Тренер.hasMany(Команда, { foreignKey: 'id_Тренера' });
+Команда.belongsTo(Тренер, { foreignKey: 'id_Тренера' });
+
+// --- Судья <-> Соревнование (FK id_Судьи в Соревнование) ---
+Судья.hasMany(Соревнование, { foreignKey: 'id_Судьи' });
+Соревнование.belongsTo(Судья, { foreignKey: 'id_Судьи' });
+
+// --- Участник <-> Команда (many-to-many через Состоит_в_команде) ---
+Участник.belongsToMany(Команда, { 
+    through: Состоит_в_команде, 
+    foreignKey: 'id_Участника',
+    otherKey: 'id_Команды'
+});
+Команда.belongsToMany(Участник, { 
+    through: Состоит_в_команде, 
+    foreignKey: 'id_Команды',
+    otherKey: 'id_Участника'
+});
+
+// --- Соревнование <-> Команда (many-to-many через Команда_в_соревновании) ---
+Соревнование.belongsToMany(Команда, { 
+    through: Команда_в_соревновании, 
+    foreignKey: 'id_Соревнования',
+    otherKey: 'id_Команды'
+});
+Команда.belongsToMany(Соревнование, { 
+    through: Команда_в_соревновании, 
+    foreignKey: 'id_Команды',
+    otherKey: 'id_Соревнования'
+});
+
+// --- Соревнование <-> Участник (many-to-many через Участник_в_соревновании) ---
+// ЭТО ТО, ЧЕГО НЕ ХВАТАЛО ДЛЯ include: [Участник] в /events
+Соревнование.belongsToMany(Участник, { 
+    through: Участник_в_соревновании, 
+    foreignKey: 'id_Соревнования',
+    otherKey: 'id_Участника'
+});
+Участник.belongsToMany(Соревнование, { 
+    through: Участник_в_соревновании, 
+    foreignKey: 'id_Участника',
+    otherKey: 'id_Соревнования'
+});
+
+// --- Турнирная сетка ---
 Соревнование.hasMany(Турнирная_Сетка, { foreignKey: 'id_Соревнования' });
 Турнирная_Сетка.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
 
+// --- Таблица команд <-> Команда (для include в /standings) ---
+Команда.hasMany(Таблица_Команд, { foreignKey: 'id_Команды' });
+Таблица_Команд.belongsTo(Команда, { foreignKey: 'id_Команды' });
+
+// --- Таблица участников <-> Участник ---
+Участник.hasMany(Таблица_Участников, { foreignKey: 'id_Участника' });
+Таблица_Участников.belongsTo(Участник, { foreignKey: 'id_Участника' });
+
+// --- Победители ---
+Таблица_Участников.hasMany(Победители_среди_участников, { foreignKey: 'id_ТаблицаУчастника' });
+Победители_среди_участников.belongsTo(Таблица_Участников, { foreignKey: 'id_ТаблицаУчастника' });
+Соревнование.hasMany(Победители_среди_участников, { foreignKey: 'id_Соревнования' });
+Победители_среди_участников.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
+
+Таблица_Команд.hasMany(Победители_среди_команд, { foreignKey: 'id_ТаблицаКоманды' });
+Победители_среди_команд.belongsTo(Таблица_Команд, { foreignKey: 'id_ТаблицаКоманды' });
+Соревнование.hasMany(Победители_среди_команд, { foreignKey: 'id_Соревнования' });
+Победители_среди_команд.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
+
+// --- Экспорт ---
 module.exports = {
     sequelize,
     Пользователь,
+    Вид_спорта,
     Участник,
     Судья,
     Тренер,
@@ -189,8 +269,8 @@ module.exports = {
     Таблица_Участников,
     Таблица_Команд,
     Участник_в_соревновании,
-    Состоит_в_команде,            // <-- Добавили
-    Команда_в_соревновании,       // <-- Добавили
-    Победители_среди_участников,  // <-- Добавили
-    Победители_среди_команд       // <-- Добавили
+    Состоит_в_команде,
+    Команда_в_соревновании,
+    Победители_среди_участников,
+    Победители_среди_команд
 };
