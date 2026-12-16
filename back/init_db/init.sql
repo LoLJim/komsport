@@ -110,6 +110,13 @@ CREATE TABLE Соревнование (
     Ограничение_по_здоровью TEXT,
     Дата_проведения DATE,
     id_Судьи INT REFERENCES Судья(id_Судьи)
+    Счет_Хозяева INT DEFAULT 0,
+    Счет_Гости INT DEFAULT 0,
+    Таймер VARCHAR(10) DEFAULT '00:00',
+    Нарушения_Хозяева INT DEFAULT 0,
+    Нарушения_Гости INT DEFAULT 0,
+    Комментарий_Судьи TEXT,
+    Статус_Матча VARCHAR(50) DEFAULT 'Ожидает'
 );
 
 CREATE TABLE Турнирная_Сетка (

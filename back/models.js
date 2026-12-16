@@ -81,7 +81,14 @@ const Соревнование = sequelize.define('Соревнование', {
     id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
     Максимальное_количество_участников: { type: DataTypes.INTEGER, field: 'Максимальное_количество_участников' },
     Дата_проведения: { type: DataTypes.DATEONLY, field: 'Дата_проведения' },
-    id_Судьи: { type: DataTypes.INTEGER, field: 'id_Судьи' }
+    id_Судьи: { type: DataTypes.INTEGER, field: 'id_Судьи' },
+    Счет_Хозяева: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Счет_Хозяева' },
+    Счет_Гости: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Счет_Гости' },
+    Таймер: { type: DataTypes.STRING, defaultValue: '00:00', field: 'Таймер' },
+    Нарушения_Хозяева: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Нарушения_Хозяева' },
+    Нарушения_Гости: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Нарушения_Гости' },
+    Комментарий_Судьи: { type: DataTypes.TEXT, field: 'Комментарий_Судьи' },
+    Статус_Матча: { type: DataTypes.STRING, defaultValue: 'Ожидает', field: 'Статус_Матча' }
 }, { tableName: 'Соревнование' });
 
 const Турнирная_Сетка = sequelize.define('Турнирная_Сетка', {

@@ -1,32 +1,35 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser } from '../api';
+import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol } from '../api';
+import { useToast } from '../context/ToastContext';
 
 export default function JudgePanel() {
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState('matches');
   const [selectedMatch, setSelectedMatch] = useState(null);
   const [assignedMatches, setAssignedMatches] = useState([]);
   const [loading, setLoading] = useState(true);
-  
-  // Данные судьи (из сессии)
   const [judgeName, setJudgeName] = useState({ firstName: '', lastName: '' });
-  const [judgeId, setJudgeId] = useState(null); // ID судьи в таблице Судья
+  const [judgeId, setJudgeId] = useState(null);
+  
+  // Состояние для редактируемого протокола
+  const [protocolData, setProtocolData] = useState({
+    homeScore: 0, awayScore: 0, timer: '00:00',
+    homeFouls: 0, awayFouls: 0, comment: '', status: 'Ожидает'
+  });
 
   useEffect(() => {
     const initData = async () => {
       try {
-        // 1. Проверяем сессию (кто залогинен)
         const me = await getMe();
         setJudgeName({ firstName: me.Имя, lastName: me.Фамилия });
         
-        // 2. Получаем judgeId из API по userId
         const roleInfo = await getUserRoleInfo(me.id_Пользователя);
         const currentJudgeId = roleInfo.judgeId || 1;
         setJudgeId(currentJudgeId);
 
-        // 3. Загружаем матчи
         const data = await getJudgeMatches(currentJudgeId);
         const formatted = data.map(m => ({
           id: m.id,
@@ -35,14 +38,17 @@ export default function JudgePanel() {
           homeTeam: m.homeTeam || 'Команда А',
           awayTeam: m.awayTeam || 'Команда Б',
           tournament: m.tournament,
-          homeScore: 0,
-          awayScore: 0,
-          timer: '00:00',
+          homeScore: m.homeScore || 0,
+          awayScore: m.awayScore || 0,
+          timer: m.timer || '00:00',
+          homeFouls: m.homeFouls || 0,
+          awayFouls: m.awayFouls || 0,
+          comment: m.comment || '',
+          status: m.status || 'Ожидает',
           date: m.date
         }));
         setAssignedMatches(formatted);
       } catch (err) {
-        // Если ошибка 401 (нет сессии) — кидаем на вход
         if (err.message.includes('авторизован') || err.message.includes('401')) {
           navigate('/login');
         } else {
@@ -52,11 +58,9 @@ export default function JudgePanel() {
         setLoading(false);
       }
     };
-
     initData();
   }, [navigate]);
 
-  // Выход из системы
   const handleLogout = async () => {
     try {
       await logoutUser();
@@ -66,12 +70,66 @@ export default function JudgePanel() {
     }
   };
 
+  // При выборе матча копируем его данные в protocolData
+  const handleSelectMatch = (match) => {
+    if (selectedMatch?.id === match.id) {
+      setSelectedMatch(null);
+    } else {
+      setSelectedMatch(match);
+      setProtocolData({
+        homeScore: match.homeScore,
+        awayScore: match.awayScore,
+        timer: match.timer,
+        homeFouls: match.homeFouls,
+        awayFouls: match.awayFouls,
+        comment: match.comment,
+        status: match.status
+      });
+    }
+  };
+
+  // Изменение счёта
+  const changeScore = (team, delta) => {
+    setProtocolData(prev => ({
+      ...prev,
+      [team === 'home' ? 'homeScore' : 'awayScore']: Math.max(0, prev[team === 'home' ? 'homeScore' : 'awayScore'] + delta)
+    }));
+  };
+
+  // Изменение нарушений
+  const changeFouls = (team, delta) => {
+    setProtocolData(prev => ({
+      ...prev,
+      [team === 'home' ? 'homeFouls' : 'awayFouls']: Math.max(0, prev[team === 'home' ? 'homeFouls' : 'awayFouls'] + delta)
+    }));
+  };
+
+  // Сохранение протокола
+  const handleSaveProtocol = async () => {
+    if (!selectedMatch) return;
+    try {
+      await updateMatchProtocol(selectedMatch.id, protocolData);
+      
+      // Обновляем локальный список матчей
+      const updatedMatches = assignedMatches.map(m => 
+        m.id === selectedMatch.id ? { ...m, ...protocolData } : m
+      );
+      setAssignedMatches(updatedMatches);
+      
+      // Обновляем selectedMatch
+      setSelectedMatch(prev => ({ ...prev, ...protocolData }));
+      
+      showToast('Протокол матча сохранен!', 'success');
+    } catch (err) {
+      showToast('Ошибка сохранения: ' + err.message, 'error');
+    }
+  };
+
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
 
   const today = new Date();
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  
   const todayMatches = assignedMatches.filter(m => m.date === todayDate);
   const displayMatches = todayMatches.length > 0 ? todayMatches : assignedMatches;
 
@@ -141,13 +199,10 @@ export default function JudgePanel() {
     );
   };
 
-  if (loading) {
-    return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка расписания...</div>;
-  }
+  if (loading) return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка расписания...</div>;
 
   return (
     <div className="flex min-h-screen bg-gray-50 font-sans">
-      
       <aside className="w-64 bg-white border-r border-gray-200 flex-col justify-between hidden md:flex sticky top-0 h-screen">
         <div>
           <div className="h-16 flex items-center px-6 border-b border-gray-100">
@@ -158,20 +213,16 @@ export default function JudgePanel() {
               <span className="text-lg font-bold text-gray-900">Комспорт</span>
             </Link>
           </div>
-
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
               <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">
                 {judgeName.firstName?.[0] || 'А'}{judgeName.lastName?.[0] || 'И'}
               </div>
               <div>
-                <h3 className="font-semibold text-gray-900 text-sm">
-                  {judgeName.firstName} {judgeName.lastName}
-                </h3>
+                <h3 className="font-semibold text-gray-900 text-sm">{judgeName.firstName} {judgeName.lastName}</h3>
                 <p className="text-xs text-gray-500">Судья</p>
               </div>
             </div>
-
             <nav className="space-y-1">
               <button onClick={() => { setActiveTab('matches'); setSelectedMatch(null); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'matches' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'}`}>
                 <span>⚖️</span> Мои матчи
@@ -185,7 +236,6 @@ export default function JudgePanel() {
             </nav>
           </div>
         </div>
-
         <div className="p-4 border-t border-gray-100">
           <button onClick={handleLogout} className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 hover:text-gray-900 transition-colors">
             <span>↩</span> Выйти
@@ -195,7 +245,6 @@ export default function JudgePanel() {
 
       <main className="flex-1 p-8">
         <div className="max-w-7xl mx-auto">
-          
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">
@@ -205,18 +254,10 @@ export default function JudgePanel() {
                 {new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}
               </p>
             </div>
-            {activeTab === 'matches' && (
-              <div className="flex gap-3">
-                <button className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
-                  Новая запись
-                </button>
-              </div>
-            )}
           </div>
 
           {activeTab === 'matches' && (
             <div className={`grid gap-6 ${selectedMatch ? 'grid-cols-1 lg:grid-cols-3' : 'grid-cols-1'}`}>
-              
               <div className={`${selectedMatch ? 'lg:col-span-2' : 'col-span-1'} space-y-4`}>
                 <div className="flex justify-between items-center mb-2">
                   <h2 className="text-lg font-semibold text-gray-900">Назначенные матчи</h2>
@@ -224,7 +265,6 @@ export default function JudgePanel() {
                     {displayMatches.length} матчей
                   </span>
                 </div>
-
                 {displayMatches.length > 0 ? (
                   displayMatches.map((match) => {
                     const isSelected = selectedMatch?.id === match.id;
@@ -237,7 +277,6 @@ export default function JudgePanel() {
                           </div>
                           <span className="px-2.5 py-1 text-xs font-medium text-blue-600 bg-blue-50 rounded-md">{match.tournament}</span>
                         </div>
-
                         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 mb-4">
                           <div className="text-right">
                             <p className="font-bold text-gray-900">{match.homeTeam}</p>
@@ -249,13 +288,12 @@ export default function JudgePanel() {
                             <p className="text-xs text-gray-500">Гостевая</p>
                           </div>
                         </div>
-
                         <div className="flex justify-between items-center pt-4 border-t border-gray-100">
                           <p className="text-sm text-gray-500">
                             {isSelected ? 'Матч выбран для протокола' : 'Матч ожидает открытия'}
                           </p>
                           <button 
-                            onClick={() => setSelectedMatch(isSelected ? null : match)}
+                            onClick={() => handleSelectMatch(match)}
                             className={`px-4 py-2 text-sm font-medium rounded-lg transition-colors ${
                               isSelected ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-blue-600 text-white hover:bg-blue-700'
                             }`}
@@ -290,15 +328,23 @@ export default function JudgePanel() {
                     <div className="mb-6">
                       <p className="text-sm text-gray-500 mb-2">Счет</p>
                       <div className="flex items-center justify-center gap-4">
-                        <div className="w-16 h-16 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-900">{selectedMatch.homeScore}</div>
-                        <span className="text-gray-400">:</span>
-                        <div className="w-16 h-16 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-900">{selectedMatch.awayScore}</div>
+                        <div className="flex flex-col items-center gap-1">
+                          <button onClick={() => changeScore('home', 1)} className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full text-lg font-bold hover:bg-blue-200">+</button>
+                          <div className="w-16 h-16 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-900">{protocolData.homeScore}</div>
+                          <button onClick={() => changeScore('home', -1)} className="w-8 h-8 bg-gray-100 text-gray-600 rounded-full text-lg font-bold hover:bg-gray-200">-</button>
+                        </div>
+                        <span className="text-gray-400 text-2xl">:</span>
+                        <div className="flex flex-col items-center gap-1">
+                          <button onClick={() => changeScore('away', 1)} className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full text-lg font-bold hover:bg-blue-200">+</button>
+                          <div className="w-16 h-16 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center text-2xl font-bold text-gray-900">{protocolData.awayScore}</div>
+                          <button onClick={() => changeScore('away', -1)} className="w-8 h-8 bg-gray-100 text-gray-600 rounded-full text-lg font-bold hover:bg-gray-200">-</button>
+                        </div>
                       </div>
                     </div>
 
                     <div className="mb-6">
                       <p className="text-sm text-gray-500 mb-2">Таймер</p>
-                      <div className="bg-orange-50 text-orange-600 text-3xl font-bold text-center py-3 rounded-lg border border-orange-100">{selectedMatch.timer}</div>
+                      <div className="bg-orange-50 text-orange-600 text-3xl font-bold text-center py-3 rounded-lg border border-orange-100">{protocolData.timer}</div>
                     </div>
 
                     <div className="mb-6">
@@ -307,17 +353,17 @@ export default function JudgePanel() {
                         <div className="flex items-center justify-between p-2 bg-gray-50 rounded border border-gray-200">
                           <span className="text-xs font-medium text-gray-700">{selectedMatch.homeTeam}</span>
                           <div className="flex items-center gap-2">
-                            <button className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">-</button>
-                            <span className="font-bold">0</span>
-                            <button className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">+</button>
+                            <button onClick={() => changeFouls('home', -1)} className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">-</button>
+                            <span className="font-bold">{protocolData.homeFouls}</span>
+                            <button onClick={() => changeFouls('home', 1)} className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">+</button>
                           </div>
                         </div>
                         <div className="flex items-center justify-between p-2 bg-gray-50 rounded border border-gray-200">
                           <span className="text-xs font-medium text-gray-700">{selectedMatch.awayTeam}</span>
                           <div className="flex items-center gap-2">
-                            <button className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">-</button>
-                            <span className="font-bold">0</span>
-                            <button className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">+</button>
+                            <button onClick={() => changeFouls('away', -1)} className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">-</button>
+                            <span className="font-bold">{protocolData.awayFouls}</span>
+                            <button onClick={() => changeFouls('away', 1)} className="w-6 h-6 flex items-center justify-center bg-white border rounded hover:bg-gray-100 text-gray-600">+</button>
                           </div>
                         </div>
                       </div>
@@ -325,10 +371,33 @@ export default function JudgePanel() {
 
                     <div className="mb-6">
                       <p className="text-sm text-gray-500 mb-2">Комментарии</p>
-                      <textarea className="w-full p-3 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none h-24" placeholder="Добавьте заметки..."></textarea>
+                      <textarea 
+                        value={protocolData.comment}
+                        onChange={(e) => setProtocolData(prev => ({ ...prev, comment: e.target.value }))}
+                        className="w-full p-3 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none h-24" 
+                        placeholder="Добавьте заметки..."
+                      ></textarea>
                     </div>
 
-                    <button className="w-full py-3 font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 shadow-sm">Зафиксировать результат</button>
+                    <div className="mb-6">
+                      <p className="text-sm text-gray-500 mb-2">Статус матча</p>
+                      <select 
+                        value={protocolData.status}
+                        onChange={(e) => setProtocolData(prev => ({ ...prev, status: e.target.value }))}
+                        className="w-full px-3 py-2 border rounded-lg bg-white"
+                      >
+                        <option value="Ожидает">Ожидает</option>
+                        <option value="Идет">Идет</option>
+                        <option value="Завершен">Завершен</option>
+                      </select>
+                    </div>
+
+                    <button 
+                      onClick={handleSaveProtocol}
+                      className="w-full py-3 font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 shadow-sm"
+                    >
+                      Зафиксировать результат
+                    </button>
                   </div>
                 </div>
               )}
@@ -336,20 +405,14 @@ export default function JudgePanel() {
           )}
 
           {activeTab === 'calendar' && (
-            <div className="animate-fade-in">
-              {renderCalendar()}
-            </div>
+            <div className="animate-fade-in">{renderCalendar()}</div>
           )}
 
           {activeTab === 'settings' && (
             <div className="animate-fade-in">
-              <AccountSettings 
-                role="judge" 
-                onSave={(data) => setJudgeName(data)} 
-              />
+              <AccountSettings role="judge" onSave={(data) => setJudgeName(data)} />
             </div>
           )}
-
         </div>
       </main>
     </div>

@@ -199,8 +199,20 @@ export const getTournamentById = async (id) => {
 };
 
 // --- ИНФОРМАЦИЯ О РОЛИ ПОЛЬЗОВАТЕЛЯ ---
+// export const getUserRoleInfo = async (userId) => {
+//   return apiRequest(`/user/${userId}/role-info`, { method: 'GET' });
+// };
+
 export const getUserRoleInfo = async (userId) => {
-  return apiRequest(`/user/${userId}/role-info`, { method: 'GET' });
+  return apiRequest(`/user-role/${userId}`, { method: 'GET' });
+};
+
+
+export const updateMatchProtocol = async (matchId, data) => {
+  return apiRequest(`/judge/matches/${matchId}/protocol`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
 };
 
 // --- УПРАВЛЕНИЕ ПОЛЬЗОВАТЕЛЯМИ (АДМИН) ---
@@ -214,3 +226,4 @@ export const updateUserStatus = async (userId, status) => {
 export const deleteUser = async (userId) => {
   return apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
 };
+

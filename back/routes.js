@@ -676,6 +676,81 @@ router.get('/user/:userId/role-info', async (req, res) => {
     }
 });
 
+router.get('/user-role/:userId', async (req, res) => {
+    try {
+        const user = await Пользователь.findByPk(req.params.userId);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        const result = { role: user.Роль, judgeId: null, participantId: null, trainerId: null };
+
+        if (user.Роль === 'Судья') {
+            const judge = await Судья.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+            if (judge) result.judgeId = judge.id_Судьи;
+        } else if (user.Роль === 'Участник') {
+            const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+            if (participant) result.participantId = participant.id_Участника;
+        } else if (user.Роль === 'Тренер') {
+            const trainer = await Тренер.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+            if (trainer) result.trainerId = trainer.id_Тренера;
+        }
+
+        res.json(result);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/judge/:judgeId/matches', async (req, res) => {
+    try {
+        const matches = await Соревнование.findAll({
+            where: { id_Судьи: req.params.judgeId }
+        });
+        
+        const formatted = matches.map(m => ({
+            id: m.id_Соревнования,
+            tournament: m.Название,
+            location: m.Адрес || 'Не указано',
+            date: m.Дата_проведения,
+            time: m.Время_проведения || '00:00',
+            homeTeam: 'Команда А', 
+            awayTeam: 'Команда Б',
+            homeScore: m.Счет_Хозяева || 0,
+            awayScore: m.Счет_Гости || 0,
+            timer: m.Таймер || '00:00',
+            homeFouls: m.Нарушения_Хозяева || 0,
+            awayFouls: m.Нарушения_Гости || 0,
+            comment: m.Комментарий_Судьи || '',
+            status: m.Статус_Матча || 'Ожидает'
+        }));
+        res.json(formatted);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/judge/matches/:id/protocol', async (req, res) => {
+    try {
+        const { homeScore, awayScore, timer, homeFouls, awayFouls, comment, status } = req.body;
+        const match = await Соревнование.findByPk(req.params.id);
+        if (!match) return res.status(404).json({ error: 'Матч не найден' });
+
+        await match.update({
+            Счет_Хозяева: homeScore ?? match.Счет_Хозяева,
+            Счет_Гости: awayScore ?? match.Счет_Гости,
+            Таймер: timer ?? match.Таймер,
+            Нарушения_Хозяева: homeFouls ?? match.Нарушения_Хозяева,
+            Нарушения_Гости: awayFouls ?? match.Нарушения_Гости,
+            Комментарий_Судьи: comment ?? match.Комментарий_Судьи,
+            Статус_Матча: status ?? match.Статус_Матча
+        });
+
+        res.json({ message: 'Протокол сохранен', match });
+    } catch (error) {
+        console.error('Ошибка сохранения протокола:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 // --- БЛОКИРОВКА / РАЗБЛОКИРОВКА ПОЛЬЗОВАТЕЛЯ ---
 router.put('/admin/users/:id/status', async (req, res) => {
     //  #swagger.tags = ['Admin']
