@@ -50,3 +50,7 @@ postgres_data/
 # Настройки редакторов
 .vscode/
 .idea/
+
+.continue
+
+QWEN.md

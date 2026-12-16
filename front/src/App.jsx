@@ -33,7 +33,6 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={<><ScrollToTop /><Login /></>} />
         <Route path="/register" element={<><ScrollToTop /><Register /></>} />
         <Route path="/forgot-password" element={<><ScrollToTop /><ForgotPassword /></>} />
 
@@ -44,6 +43,7 @@ function App() {
         <Route path="/judge" element={<JudgePanel />} />
 
         <Route element={<LayoutWithHeader />}>
+          <Route path="/login" element={<><ScrollToTop /><Login /></>} />
           <Route path="/" element={<Home />} />
           <Route path="/events" element={<Events />} />
           <Route path="/tables" element={<Tables />} />

@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents, getMe, logoutUser, getAllTeams } from '../api';
+import { getProfile, updateProfile, getEvents, getMe, logoutUser } from '../api';
+import { useToast } from '../context/ToastContext';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -14,6 +15,8 @@ export default function Profile() {
     firstName: '', lastName: '', role: '', age: '', rank: '', gender: '', height: '', weight: '', 
     team: '', teamId: null, avatar: '' 
   });
+
+  const { showToast } = useToast(); // <-- Внутри компонента
 
   // 2. Черновик для формы настроек
   const [draftData, setDraftData] = useState({ ...profileData });
@@ -28,8 +31,14 @@ export default function Profile() {
     { label: "Наград", value: 0 },
   ]);
 
-  // Список команд для автодополнения (загружается с бэкенда)
-  const [availableTeams, setAvailableTeams] = useState([]);
+  // Список команд для автодополнения (в будущем можно загружать с бэкенда)
+  const availableTeams = [
+    { id: 1, name: "Спартак" },
+    { id: 2, name: "Динамо" },
+    { id: 3, name: "ФК Юность" },
+    { id: 4, name: "Локомотив" },
+    { id: 5, name: "ЦСКА" },
+  ];
 
   // ЗАГРУЗКА ДАННЫХ ПРИ ОТКРЫТИИ СТРАНИЦЫ
   useEffect(() => {
@@ -80,15 +89,6 @@ export default function Profile() {
           { label: "Побед", value: 8 }, 
           { label: "Наград", value: 3 },
         ]);
-
-        // Загружаем список команд
-        try {
-          const teams = await getAllTeams();
-          setAvailableTeams(teams.map(t => ({ id: t.id_Команды, name: t.Название })));
-        } catch (e) {
-          console.error('Ошибка загрузки команд:', e);
-          setAvailableTeams([]);
-        }
 
       } catch (err) {
         console.error('Ошибка загрузки профиля:', err);
@@ -148,7 +148,7 @@ export default function Profile() {
     const teamExists = availableTeams.find(t => t.name.toLowerCase() === teamInput.toLowerCase());
 
     if (teamInput !== '' && !teamExists) {
-      alert('Ошибка: Такой команды не существует в базе. Пожалуйста, выберите из списка.');
+      showToast('Ошибка: Такой команды не существует в базе. Пожалуйста, выберите из списка.', 'error');
       return;
     }
 
@@ -172,10 +172,10 @@ export default function Profile() {
       });
 
       setProfileData(updatedProfile);
-      alert('Данные профиля успешно сохранены!');
+      showToast('Данные профиля успешно сохранены!', 'success');
       setActiveTab('profile'); 
-    } catch (err) {
-      alert('Ошибка при сохранении: ' + err.message);
+    } catch (err) {      
+      showToast('Ошибка при сохранении: ' + err.message, 'error');
     }
   };
 
@@ -227,7 +227,7 @@ export default function Profile() {
               <div className="flex items-center justify-center w-7 h-7 bg-blue-600 rounded-md">
                 <span className="text-sm font-bold text-white">A</span>
               </div>
-              <span className="text-lg font-bold text-gray-900">Комспорт</span>
+              <span className="text-lg font-bold text-gray-900">Компорт</span>
             </Link>
           </div>
 
