@@ -12,6 +12,7 @@ export default function Events() {
     const fetchEvents = async () => {
       try {
         const data = await getEvents();
+        console.log(data);
         const formatted = data.map(event => ({
           id: event.id_Соревнования,
           title: event.Название,
