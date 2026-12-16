@@ -1,4 +1,6 @@
 const express = require('express');
+const { sequelize } = require('./models'); // <-- в начале файла, если еще не импортирован
+
 const router = express.Router();
 const { 
     Пользователь, 
@@ -93,21 +95,32 @@ router.post('/register', async (req, res) => {
 // 2. МЕРОПРИЯТИЯ (Экран Главная)
 // =====================================================================
 
+
+
 router.get('/events', async (req, res) => {
-    //  #swagger.tags = ['Events']
-    //  #swagger.summary = 'Список ближайших мероприятий'
-    //  #swagger.description = 'Возвращает список соревнований, отсортированных по дате.'
-    /*  #swagger.responses[200] = { 
-            description: 'Список соревнований.',
-            schema: [{ id_Соревнования: 1, Название: 'Кубок города по футболу', Дата_проведения: '2024-07-20' }] 
-    } */
     try {
         const events = await Соревнование.findAll({
-            limit: 10,
+            include: [
+                { 
+                    model: Вид_спорта, 
+                    attributes: ['Название_вида'] 
+                },
+                { 
+                    model: Участник, 
+                    attributes: [] // Не нужны поля участников, только считаем
+                }
+            ],
+            attributes: {
+                include: [
+                    [sequelize.fn('COUNT', sequelize.col('Участникs.id_Участника')), 'registeredCount']
+                ]
+            },
+            group: ['Соревнование.id_Соревнования', 'Вид_спорта.id_Вида_Спорта'],
             order: [['Дата_проведения', 'DESC']]
         });
         res.json(events);
     } catch (error) {
+        console.error('ОШИБКА EVENTS:', error);
         res.status(500).json({ error: error.message });
     }
 });

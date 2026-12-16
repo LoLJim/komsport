@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import EventCard from '../components/EventCard';
 import EventModal from '../components/EventModal';
-import { getEvents } from '../api'; // <-- Наш API
+import { getEvents } from '../api';
 
 export default function Events() {
   const [tournaments, setTournaments] = useState([]);
@@ -16,9 +16,15 @@ export default function Events() {
           id: event.id_Соревнования,
           title: event.Название,
           startDate: event.Дата_проведения,
+          endDate: event.Дата_проведения,
           location: event.Адрес || event.Место_проведения || 'Место уточняется',
           status: 'Скоро',
-          sport: 'Спорт'
+          // Берем вид спорта из связи, если бэкенд его вернул
+          sport: event.Вид_спорта?.Название_вида || 'Спорт',
+          // Реальное количество записавшихся участников (из COUNT на бэкенде)
+          participants: event.registeredCount || 0,
+          description: event.Описание || '',
+          image: ''
         }));
         setTournaments(formatted);
       } catch (err) {
@@ -43,13 +49,20 @@ export default function Events() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {tournaments.map((tour) => (
-              <EventCard key={tour.id} event={tour} isAdminView={false} onDetailsClick={(event) => setSelectedEvent(event)} />
+              <EventCard 
+                key={tour.id} 
+                event={tour} 
+                isAdminView={false} 
+                onDetailsClick={(event) => setSelectedEvent(event)} 
+              />
             ))}
           </div>
         )}
 
         {!loading && tournaments.length === 0 && (
-          <div className="text-center py-20 bg-white rounded-xl border border-gray-200"><p className="text-gray-500">Пока нет активных мероприятий.</p></div>
+          <div className="text-center py-20 bg-white rounded-xl border border-gray-200">
+            <p className="text-gray-500">Пока нет активных мероприятий.</p>
+          </div>
         )}
       </div>
       {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
