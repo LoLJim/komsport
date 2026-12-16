@@ -109,7 +109,7 @@ CREATE TABLE Соревнование (
     Ограничение_по_возрасту VARCHAR(255),
     Ограничение_по_здоровью TEXT,
     Дата_проведения DATE,
-    id_Судьи INT REFERENCES Судья(id_Судьи)
+    id_Судьи INT REFERENCES Судья(id_Судьи),
     Счет_Хозяева INT DEFAULT 0,
     Счет_Гости INT DEFAULT 0,
     Таймер VARCHAR(10) DEFAULT '00:00',
