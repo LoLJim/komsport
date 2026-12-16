@@ -6,7 +6,17 @@ const morgan = require('morgan');
 const { sequelize } = require('./models');
 const apiRoutes = require('./routes');
 const swaggerUi = require('swagger-ui-express');
-const swaggerDocument = require('./swagger_output.json');
+let swaggerDocument;
+try {
+    swaggerDocument = require('./swagger_output.json');
+} catch (e) {
+    console.warn('⚠️ swagger_output.json не найден. Swagger UI будет пустым. Запустите `node swagger_gen.js` для генерации.');
+    swaggerDocument = {
+        openapi: '3.0.0',
+        info: { title: 'API системы "Компорт" (dev)', version: '1.0.0' },
+        paths: {}
+    };
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
