@@ -543,32 +543,6 @@ router.put('/profile/:userId', async (req, res) => {
 // 10. СУДЬЯ: РАСПИСАНИЕ МАТЧЕЙ
 // =====================================================================
 
-router.get('/judge/:judgeId/matches', async (req, res) => {
-    //  #swagger.tags = ['Judge']
-    //  #swagger.summary = 'Получить матчи назначенные судье'
-    try {
-        const matches = await Соревнование.findAll({
-            where: { id_Судьи: req.params.judgeId }
-        });
-        
-        // Преобразуем под формат, который ждет JudgePanel.jsx
-        const formatted = matches.map(m => ({
-            id: m.id_Соревнования,
-            tournament: m.Название,
-            location: m.Адрес || 'Не указано',
-            date: m.Дата_проведения,
-            time: m.Время_проведения || '00:00',
-            homeTeam: 'Команда А', // В БД пока нет привязки матча к командам, ставим заглушки
-            awayTeam: 'Команда Б',
-            homeScore: 0,
-            awayScore: 0,
-            timer: '00:00'
-        }));
-        res.json(formatted);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
 
 // =====================================================================
 // 11. ЗАПИСЬ НА СОРЕВНОВАНИЕ
