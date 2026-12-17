@@ -1,0 +1,116 @@
+import { useState, useEffect } from 'react';
+import { getMe, updateProfile } from '../api'; // <-- Импорт API
+
+export default function AccountSettings({ role, onSave }) {
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [isSaved, setIsSaved] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Загружаем данные из БД при монтировании
+  useEffect(() => {
+    const loadUserData = async () => {
+      try {
+        const me = await getMe();
+        setFirstName(me.Имя || '');
+        setLastName(me.Фамилия || '');
+      } catch (err) {
+        console.error('Ошибка загрузки данных:', err);
+        // Если не авторизован, ставим дефолтные значения
+        if (role === 'admin') setFirstName('Администратор');
+        if (role === 'judge') setFirstName('Алексей');
+      } finally {
+        setLoading(false);
+      }
+    };
+    loadUserData();
+  }, [role]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+
+    try {
+      // 1. Получаем ID текущего пользователя
+      const me = await getMe();
+      
+      // 2. Отправляем данные на бэкенд
+      await updateProfile(me.id_Пользователя, {
+        firstName,
+        lastName
+      });
+      
+      // 3. Показываем успех
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 3000);
+
+      // 4. Если передали onSave, вызываем его для обновления шапки/родителя
+      if (onSave) onSave({ firstName, lastName });
+
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="text-center py-8 text-gray-500">Загрузка настроек...</div>;
+  }
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm max-w-lg">
+      <h2 className="text-lg font-semibold text-gray-900 mb-6">Настройки профиля</h2>
+      
+      {isSaved && (
+        <div className="mb-4 p-3 bg-green-50 text-green-700 text-sm rounded-lg border border-green-200">
+          Данные успешно сохранены!
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg border border-red-200">
+          Ошибка: {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSave} className="space-y-4">
+        <div>
+          <label className="block mb-1.5 text-sm font-medium text-gray-700">Имя</label>
+          <input 
+            type="text" 
+            value={firstName} 
+            onChange={(e) => setFirstName(e.target.value)} 
+            placeholder="Введите имя" 
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+            required
+          />
+        </div>
+        
+        <div>
+          <label className="block mb-1.5 text-sm font-medium text-gray-700">Фамилия</label>
+          <input 
+            type="text" 
+            value={lastName} 
+            onChange={(e) => setLastName(e.target.value)} 
+            placeholder="Введите фамилию" 
+            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+
+        <button 
+          type="submit" 
+          disabled={saving}
+          className={`px-6 py-2.5 font-medium text-white transition-colors rounded-lg ${
+            saving ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
+          }`}
+        >
+          {saving ? 'Сохранение...' : 'Сохранить изменения'}
+        </button>
+      </form>
+    </div>
+  );
+}

@@ -1,34 +1,52 @@
 const express = require('express');
 const cors = require('cors');
+const session = require('express-session');
+const pgSession = require('connect-pg-simple')(session);
+const morgan = require('morgan');
 const { sequelize } = require('./models');
 const apiRoutes = require('./routes');
 const swaggerUi = require('swagger-ui-express');
-
 const swaggerDocument = require('./swagger_output.json');
-
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware
-app.use(cors());
-app.use(express.json()); // Позволяет принимать JSON в теле запроса
+// CORS (разрешаем отправку куки)
+app.use(cors({
+    origin: true, // Разрешаем все источники (для разработки)
+    credentials: true // ВАЖНО: разрешаем браузеру передавать Cookie
+}));
 
-// Подключение маршрутов
+app.use(express.json());
+app.use(morgan('dev'));
+
+// Настройка сессий (хранение в PostgreSQL)
+app.use(session({
+    store: new pgSession({
+        conObject: {
+            connectionString: `postgres://${process.env.DB_USER}:${process.env.DB_PASSWORD}@${process.env.DB_HOST}:5432/${process.env.DB_NAME}`,
+        },
+        createTableIfMissing: true // Автоматически создаст таблицу 'session' в БД
+    }),
+    secret: 'super-secret-key-12345', // В реальном проекте брать из .env
+    resave: false,
+    saveUninitialized: false,
+    cookie: { 
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 дней
+        httpOnly: true
+    }
+}));
+
+// Маршруты
 app.use('/api', apiRoutes);
-
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
-
-// Проверка работы сервера
 app.get('/', (req, res) => {
     res.send('API системы "Комспорт" работает!');
 });
 
-// Запуск сервера
 async function startServer() {
     try {
-        // Проверка подключения к БД
         await sequelize.authenticate();
         console.log('✅ Подключение к PostgreSQL успешно.');
         
