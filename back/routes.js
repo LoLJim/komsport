@@ -2,6 +2,30 @@ const express = require('express');
 const { sequelize } = require('./models'); // <-- в начале файла, если еще не импортирован
 
 const router = express.Router();
+
+const bcrypt = require('bcrypt');
+const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
+
+// Убираем пароль из объекта пользователя перед отправкой на фронт
+const toSafeUser = (user) => {
+    const { Пароль, ...safeUser } = user.toJSON();
+    return safeUser;
+};
+
+// Возвращает id_Судьи текущего пользователя (null для администратора)
+const getCurrentJudgeId = async (user) => {
+    if (user.Роль === 'Администратор') return null;
+    const judge = await Судья.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+    return judge ? judge.id_Судьи : -1; // -1 — роль "Судья", но записи нет: доступа ни к чему
+};
+
+// =====================================================================
+// ЗАЩИТА ГРУПП МАРШРУТОВ (должна стоять ДО объявления самих маршрутов)
+// =====================================================================
+router.use('/admin', requireRole('Администратор'));
+router.use('/judge', requireRole('Судья', 'Администратор'));
+
+
 const { 
     Пользователь, 
     Участник, 
@@ -11,6 +35,9 @@ const {
     Таблица_Команд, 
     Таблица_Участников, 
     Участник_в_соревновании,
+    Команда_в_соревновании,
+    Победители_среди_участников,
+    Победители_среди_команд,
     Судья,
     Состоит_в_команде,
     Тренер,
@@ -22,75 +49,96 @@ const {
 // =====================================================================
 
 router.post('/login', async (req, res) => {
-    //  #swagger.tags = ['Auth']
-    //  #swagger.summary = 'Вход в систему'
-    //  #swagger.description = 'Авторизация пользователя по email и паролю.'
-    /*  #swagger.parameters['body'] = {
-            in: 'body',
-            description: 'Учетные данные пользователя',
-            required: true,
-            schema: {
-                $email: 'pavel@mail.ru',
-                $password: 'user_pass'
-            }
-    } */
-    /*  #swagger.responses[200] = { 
-            description: 'Успешный вход. Возвращает данные пользователя.',
-            schema: { message: 'Успешный вход', user: { id_Пользователя: 3, Имя: 'Павел', Роль: 'Участник' } } 
-    } */
-    /*  #swagger.responses[401] = { 
-            description: 'Неверный email или пароль.' 
-    } */
+    //  ... swagger-комментарии без изменений ...
     try {
         const { email, password } = req.body;
-        const user = await Пользователь.findOne({ 
-            where: { Email: email, Пароль: password } 
-        });
-        if (!user) return res.status(401).json({ error: 'Неверный email или пароль' });
+        const user = await Пользователь.findOne({ where: { Email: email } });
+
+        // Одинаковое сообщение для "нет email" и "неверный пароль" — не подсказываем злоумышленнику
+        if (!user || !(await bcrypt.compare(password, user.Пароль))) {
+            return res.status(401).json({ error: 'Неверный email или пароль' });
+        }
+        if (user.Статус_пользователя === 'Заблокирован') {
+            return res.status(403).json({ error: 'Учетная запись заблокирована. Обратитесь к администратору.' });
+        }
+        // Проверка Email_Подтвержден появится на этапе 3, когда заработает отправка писем
         
         // СОХРАНЯЕМ СЕССИЮ
         req.session.userId = user.id_Пользователя;
         req.session.role = user.Роль;
         
-        res.json({ message: 'Успешный вход', user });
+        res.json({ message: 'Успешный вход', user: toSafeUser(user) });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 
 router.post('/register', async (req, res) => {
     try {
         const { firstName, lastName, email, password, role } = req.body;
-        
-        // 1. Создаем пользователя
-        const newUser = await Пользователь.create({
-            Имя: firstName,
-            Фамилия: lastName,
-            Email: email,
-            Пароль: password,
-            Роль: role || 'Участник',
-            Логин: email.split('@')[0]
-        });
 
-        // 2. Создаем записи в зависимых таблицах в зависимости от роли
-        if (newUser.Роль === 'Участник') {
-            await Участник.create({ id_Пользователя: newUser.id_Пользователя });
-        } else if (newUser.Роль === 'Судья') {
-            await Судья.create({ id_Пользователя: newUser.id_Пользователя, Организация: 'Не указана' });
-        } else if (newUser.Роль === 'Тренер') {
-            await Тренер.create({ id_Пользователя: newUser.id_Пользователя, Спортивная_организация: 'Не указана' });
+        // 0. Валидация
+        if (!firstName || !lastName || !email || !password) {
+            return res.status(400).json({ error: 'Заполните все обязательные поля' });
+        }
+        if (password.length < 6) {
+            return res.status(400).json({ error: 'Пароль должен быть не короче 6 символов' });
         }
 
+        // Самостоятельно можно зарегистрироваться только участником или тренером.
+        // Судей и администраторов назначает администратор
+        const allowedRoles = ['Участник', 'Тренер'];
+        const safeRole = allowedRoles.includes(role) ? role : 'Участник';
+
+        const emailTaken = await Пользователь.findOne({ where: { Email: email } });
+        if (emailTaken) {
+            return res.status(409).json({ error: 'Пользователь с таким email уже существует' });
+        }
+
+        // Генерируем уникальный логин из email: ivan, ivan1, ivan2...
+        const baseLogin = email.split('@')[0];
+        let login = baseLogin;
+        let suffix = 1;
+        while (await Пользователь.findOne({ where: { Логин: login } })) {
+            login = `${baseLogin}${suffix++}`;
+        }
+
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        // 1–2. Создаем пользователя и запись роли атомарно:
+        // если второй INSERT упадет, первый откатится
+        const newUser = await sequelize.transaction(async (t) => {
+            const user = await Пользователь.create({
+                Имя: firstName,
+                Фамилия: lastName,
+                Email: email,
+                Пароль: passwordHash,
+                Роль: safeRole,
+                Логин: login
+            }, { transaction: t });
+
+            if (safeRole === 'Участник') {
+                await Участник.create({ id_Пользователя: user.id_Пользователя }, { transaction: t });
+            } else if (safeRole === 'Тренер') {
+                await Тренер.create({ id_Пользователя: user.id_Пользователя, Спортивная_организация: 'Не указана' }, { transaction: t });
+            }
+
+            return user;
+        });
+
         // 3. СРАЗУ АВТОРИЗУЕМ (создаем сессию)
+        // На этапе 3 здесь будет отправка письма с подтверждением вместо автовхода
         req.session.userId = newUser.id_Пользователя;
         req.session.role = newUser.Роль;
         
-        res.status(201).json({ message: 'Пользователь создан и авторизован', user: newUser });
+        res.status(201).json({ message: 'Пользователь создан и авторизован', user: toSafeUser(newUser) });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // =====================================================================
 // 2. МЕРОПРИЯТИЯ (Экран Главная)
@@ -126,17 +174,19 @@ router.get('/events', async (req, res) => {
 // 3. ЛИЧНЫЙ КАБИНЕТ (Экран Профиль)
 // =====================================================================
 
-router.get('/profile/:userId', async (req, res) => {
+router.get('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
     try {
         const profile = await Пользователь.findOne({
             where: { id_Пользователя: req.params.userId },
+            attributes: { exclude: ['Пароль'] }, // Не отдаем пароль на фронт
             include: [
                 {
                     model: Участник,
                     attributes: ['Возраст', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол'],
                     include: [{
                         model: Команда,
-                        attributes: ['Название'], // Название команды
+                        as: 'Команды',
+                        attributes: ['id_Команды', 'Название'], // ID нужен для ссылки на страницу команды
                         through: { attributes: [] } // Скрываем поля связующей таблицы
                     }]
                 }
@@ -148,6 +198,7 @@ router.get('/profile/:userId', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // =====================================================================
 // 4. КОМАНДЫ (Экран Команда)
@@ -183,12 +234,14 @@ router.get('/teams/:teamId/details', async (req, res) => {
     try {
         const team = await Команда.findByPk(req.params.teamId, {
             include: [
+                { model: Вид_спорта, attributes: ['Название_вида'] },
                 {
                     model: Тренер,
                     include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя', 'Отчество'] }]
                 },
                 {
                     model: Участник,
+                    as: 'Участники',
                     through: { attributes: ['Роль_в_команде'] }, // Достаем роль из связующей таблицы
                     include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
                 }
@@ -203,15 +256,15 @@ router.get('/teams/:teamId/details', async (req, res) => {
         const response = {
             id: team.id_Команды,
             name: team.Название,
-            sport: team.id_Вида_Спорта === 1 ? 'Футбол' : 'Плавание', // Упрощенно
+            sport: team.Вид_спорта?.Название_вида || 'Не указан',
             subtitle: 'Любительский спортивный клуб.',
             coach: team.Тренер && team.Тренер.Пользователь ? {
                 firstName: team.Тренер.Пользователь.Имя,
                 lastName: team.Тренер.Пользователь.Фамилия,
-                rank: 'Тренер', // В БД пока нет поля разряда тренера
-                experience: `${team.Тренер.Возраст || 30} лет`
+                rank: team.Тренер.Спортивная_организация || 'Тренер',
+                experience: 'не указан' // В БД пока нет поля стажа тренера
             } : null,
-            players: team.Участникs ? team.Участникs.map(p => ({
+            players: team.Участники ? team.Участники.map(p => ({
                 id: p.id_Участника,
                 name: `${p.Пользователь?.Фамилия || ''} ${p.Пользователь?.Имя || ''}`.trim(),
                 role: p.Состоит_в_команде?.Роль_в_команде || 'Игрок',
@@ -229,11 +282,12 @@ router.get('/teams/:teamId/details', async (req, res) => {
 });
 
 
+
 router.get('/players/:id', async (req, res) => {
     //  #swagger.tags = ['Players']
     //  #swagger.summary = 'Детальная информация об игроке'
     try {
-        const player = await Участник.findByPk(req.params.id, {
+                const player = await Участник.findByPk(req.params.id, {
             include: [
                 { 
                     model: Пользователь, 
@@ -241,14 +295,17 @@ router.get('/players/:id', async (req, res) => {
                 },
                 { 
                     model: Команда, 
+                    as: 'Команды',
                     through: { attributes: [] } 
                 },
                 { 
                     model: Соревнование, 
+                    as: 'Соревнования',
                     through: { attributes: [] } 
                 }
             ]
         });
+
 
         if (!player) {
             return res.status(404).json({ error: 'Игрок не найден' });
@@ -264,10 +321,10 @@ router.get('/players/:id', async (req, res) => {
             gender: player.Пол || 'Не указан',
             height: player.Рост,
             weight: player.Вес,
-            team: player.Командаs?.[0]?.Название || null, // Связь many-to-many
-            teamId: player.Командаs?.[0]?.id_Команды || null,
+            team: player.Команды?.[0]?.Название || null, // Связь many-to-many
+            teamId: player.Команды?.[0]?.id_Команды || null,
             // Заготовка для истории турниров (пока нет таблиц результатов)
-            tournamentsHistory: player.Соревнованияs?.map(t => ({
+            tournamentsHistory: player.Соревнования?.map(t => ({
                 id: t.id_Соревнования,
                 title: t.Название,
                 date: t.Дата_проведения,
@@ -276,11 +333,12 @@ router.get('/players/:id', async (req, res) => {
             })) || [],
             // Статистика (демо, так как нет полей голов/побед в БД)
             stats: [
-                { label: "Игр сыграно", value: player.Соревнованияs?.length || 0 },
+                { label: "Игр сыграно", value: player.Соревнования?.length || 0 },
                 { label: "Голов", value: 0 }, 
                 { label: "Побед", value: 0 }, 
                 { label: "Наград", value: 0 },
             ]
+
         };
 
         res.json(response);
@@ -336,7 +394,7 @@ router.post('/admin/tournaments', async (req, res) => {
 // 6. ТУРНИРНЫЕ ТАБЛИЦЫ (Экран Турнирная таблица)
 // =====================================================================
 
-router.get('/tournaments/:id/standings', async (req, res) => {
+router.get('/tournaments/:id/standings', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Tournaments']
     //  #swagger.summary = 'Турнирная таблица'
     //  #swagger.description = 'Получение текущих позиций команд в соревновании.'
@@ -381,7 +439,7 @@ router.get('/tournaments/:id', async (req, res) => {
     }
 });
 
-router.get('/tournaments/:id/bracket', async (req, res) => {
+router.get('/tournaments/:id/bracket', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Tournaments']
     //  #swagger.summary = 'Сетка плей-офф'
     //  #swagger.description = 'Возвращает структуру вложенных турнирных сеток (1/4, 1/2, финал).'
@@ -438,13 +496,34 @@ router.delete('/admin/tournaments/:id', async (req, res) => {
     //  #swagger.tags = ['Admin']
     //  #swagger.summary = 'Удалить турнир'
     try {
-        const deleted = await Соревнование.destroy({ where: { id_Соревнования: req.params.id } });
-        if (!deleted) return res.status(404).json({ error: 'Турнир не найден' });
+        const id = req.params.id;
+        const tournament = await Соревнование.findByPk(id);
+        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
+
+        // Удаляем все зависимые записи в одной транзакции:
+        // либо удалится всё, либо ничего
+        await sequelize.transaction(async (t) => {
+            await Победители_среди_участников.destroy({ where: { id_Соревнования: id }, transaction: t });
+            await Победители_среди_команд.destroy({ where: { id_Соревнования: id }, transaction: t });
+            await Участник_в_соревновании.destroy({ where: { id_Соревнования: id }, transaction: t });
+            await Команда_в_соревновании.destroy({ where: { id_Соревнования: id }, transaction: t });
+
+            // Сетка ссылается сама на себя — сначала разрываем связи родитель/потомок
+            await Турнирная_Сетка.update(
+                { id_Родительской_Сетки: null },
+                { where: { id_Соревнования: id }, transaction: t }
+            );
+            await Турнирная_Сетка.destroy({ where: { id_Соревнования: id }, transaction: t });
+
+            await tournament.destroy({ transaction: t });
+        });
+
         res.json({ message: 'Турнир удален' });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // =====================================================================
 // 8. АДМИН: СПИСКИ ПОЛЬЗОВАТЕЛЕЙ, СУДЕЙ, КОМАНД
@@ -499,8 +578,8 @@ router.get('/teams', async (req, res) => {
 // 9. ПОЛЬЗОВАТЕЛЬ: ОБНОВЛЕНИЕ ПРОФИЛЯ
 // =====================================================================
 
-router.put('/profile/:userId', async (req, res) => {
-    try {
+router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
+        try {
         const { firstName, lastName, age, height, weight, rank, gender, teamId } = req.body;
         
         const user = await Пользователь.findByPk(req.params.userId);
@@ -525,24 +604,33 @@ router.put('/profile/:userId', async (req, res) => {
 
             // 3. ОБНОВЛЯЕМ КОМАНДУ (через связующую таблицу)
             if (teamId !== undefined) {
-                // Удаляем старые связи участника с командами
-                await Состоит_в_команде.destroy({ 
-                    where: { id_Участника: participant.id_Участника } 
-                });
-
-                // Если teamId не null, создаем новую связь
-                if (teamId) {
-                    await Состоит_в_команде.create({
-                        id_Участника: participant.id_Участника,
-                        id_Команды: teamId,
-                        Роль_в_команде: 'Игрок', // Значение по умолчанию
-                        Дата_прихода: new Date()
-                    });
+                // Проверяем, что команда существует, иначе получим ошибку внешнего ключа
+                if (teamId && !(await Команда.findByPk(teamId))) {
+                    return res.status(400).json({ error: 'Команда не найдена' });
                 }
+
+                await sequelize.transaction(async (t) => {
+                    // Удаляем старые связи участника с командами
+                    await Состоит_в_команде.destroy({ 
+                        where: { id_Участника: participant.id_Участника },
+                        transaction: t
+                    });
+
+                    // Если teamId не null, создаем новую связь
+                    if (teamId) {
+                        await Состоит_в_команде.create({
+                            id_Участника: participant.id_Участника,
+                            id_Команды: teamId,
+                            Роль_в_команде: 'Игрок', // Значение по умолчанию
+                            Дата_прихода: new Date()
+                        }, { transaction: t });
+                    }
+                });
             }
         }
 
-        res.json({ message: 'Профиль обновлен', user });
+        res.json({ message: 'Профиль обновлен', user: toSafeUser(user) });
+
     } catch (error) {
         console.error('ОШИБКА ОБНОВЛЕНИЯ ПРОФИЛЯ:', error);
         res.status(500).json({ error: error.message });
@@ -558,13 +646,13 @@ router.put('/profile/:userId', async (req, res) => {
 // 11. ЗАПИСЬ НА СОРЕВНОВАНИЕ
 // =====================================================================
 
-router.post('/tournaments/:id/register', async (req, res) => {
+router.post('/tournaments/:id/register', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Tournaments']
     //  #swagger.summary = 'Записаться на соревнование'
     //  #swagger.description = 'Добавляет текущего пользователя (участника) в список участников соревнования.'
     try {
         const { id } = req.params; // ID соревнования
-        const { userId } = req.body; // ID пользователя, который записывается
+        const userId = req.user.id_Пользователя; // Берем из сессии, а НЕ из тела запроса
 
         // 1. Проверяем, существует ли такой турнир
         const tournament = await Соревнование.findByPk(id);
@@ -572,18 +660,15 @@ router.post('/tournaments/:id/register', async (req, res) => {
             return res.status(404).json({ error: 'Соревнование не найдено' });
         }
 
-        // 2. Проверяем, существует ли такой пользователь
-        const user = await Пользователь.findByPk(userId);
-        if (!user) {
-            return res.status(404).json({ error: 'Пользователь не найден' });
-        }
-
-        // 3. Находим Участника, привязанного к этому пользователю
+        // 2. Находим Участника, привязанного к этому пользователю
         // (В нашей БД участник и пользователь - разные таблицы)
         const participant = await Участник.findOne({ where: { id_Пользователя: userId } });
         if (!participant) {
             return res.status(400).json({ error: 'Вы не зарегистрированы как Участник. Обратитесь к администратору.' });
         }
+
+        // ... далее без изменений (проверка повторной записи и create)
+
 
         // 4. Проверяем, не записан ли уже этот участник на турнир
         const existingRegistration = await Участник_в_соревновании.findOne({
@@ -636,8 +721,8 @@ router.post('/logout', (req, res) => {
 });
 
 
-router.get('/user/:userId/role-info', async (req, res) => {
-    try {
+router.get('/user/:userId/role-info', requireSelfOrAdmin, async (req, res) => {
+        try {
         const user = await Пользователь.findByPk(req.params.userId, {
             attributes: { exclude: ['Пароль'] }
         });
@@ -660,8 +745,8 @@ router.get('/user/:userId/role-info', async (req, res) => {
     }
 });
 
-router.get('/user-role/:userId', async (req, res) => {
-    try {
+router.get('/user-role/:userId', requireSelfOrAdmin, async (req, res) => {
+        try {
         const user = await Пользователь.findByPk(req.params.userId);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
@@ -686,6 +771,12 @@ router.get('/user-role/:userId', async (req, res) => {
 
 router.get('/judge/:judgeId/matches', async (req, res) => {
     try {
+        const ownJudgeId = await getCurrentJudgeId(req.user);
+        // Судья может смотреть только свое расписание
+        if (ownJudgeId !== null && String(ownJudgeId) !== String(req.params.judgeId)) {
+            return res.status(403).json({ error: 'Нет доступа к расписанию другого судьи' });
+        }
+
         const matches = await Соревнование.findAll({
             where: { id_Судьи: req.params.judgeId }
         });
@@ -718,6 +809,12 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
         const match = await Соревнование.findByPk(req.params.id);
         if (!match) return res.status(404).json({ error: 'Матч не найден' });
 
+        // Судья может править только назначенные ему матчи
+        const ownJudgeId = await getCurrentJudgeId(req.user);
+        if (ownJudgeId !== null && match.id_Судьи !== ownJudgeId) {
+            return res.status(403).json({ error: 'Этот матч назначен другому судье' });
+        }
+
         await match.update({
             Счет_Хозяева: homeScore ?? match.Счет_Хозяева,
             Счет_Гости: awayScore ?? match.Счет_Гости,
@@ -741,15 +838,24 @@ router.put('/admin/users/:id/status', async (req, res) => {
     //  #swagger.summary = 'Изменить статус пользователя'
     try {
         const { status } = req.body; // 'Активен' или 'Заблокирован'
+        if (!['Активен', 'Заблокирован'].includes(status)) {
+            return res.status(400).json({ error: 'Недопустимый статус' });
+        }
+        if (String(req.user.id_Пользователя) === String(req.params.id)) {
+            return res.status(400).json({ error: 'Нельзя изменить статус собственной учетной записи' });
+        }
+
         const user = await Пользователь.findByPk(req.params.id);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
+        // Активные сессии заблокированного пользователя отклонит requireAuth при следующем запросе
         await user.update({ Статус_пользователя: status });
-        res.json({ message: 'Статус обновлен', user });
+        res.json({ message: 'Статус обновлен', user: toSafeUser(user) });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // --- УДАЛЕНИЕ ПОЛЬЗОВАТЕЛЯ (И ВСЕХ ЕГО ЗАПИСЕЙ) ---
 router.delete('/admin/users/:id', async (req, res) => {
@@ -757,37 +863,66 @@ router.delete('/admin/users/:id', async (req, res) => {
     //  #swagger.summary = 'Удалить пользователя'
     try {
         const userId = req.params.id;
+        if (String(req.user.id_Пользователя) === String(userId)) {
+            return res.status(400).json({ error: 'Нельзя удалить собственную учетную запись' });
+        }
+
         const user = await Пользователь.findByPk(userId);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
 
-        // 1. Если это Участник — удаляем его связи
-        const participant = await Участник.findOne({ where: { id_Пользователя: userId } });
-        if (participant) {
-            await Участник_в_соревновании.destroy({ where: { id_Участника: participant.id_Участника } });
-            await Состоит_в_команде.destroy({ where: { id_Участника: participant.id_Участника } });
-            await participant.destroy();
-        }
+        await sequelize.transaction(async (t) => {
+            // 1. Если это Участник — удаляем его связи и результаты
+            const participant = await Участник.findOne({ where: { id_Пользователя: userId }, transaction: t });
+            if (participant) {
+                const pid = participant.id_Участника;
 
-        // 2. Если это Судья
-        const judge = await Судья.findOne({ where: { id_Пользователя: userId } });
-        if (judge) {
-            await judge.destroy();
-        }
+                // Победители ссылаются на строки таблицы результатов — удаляем их первыми
+                const resultRows = await Таблица_Участников.findAll({
+                    where: { id_Участника: pid },
+                    attributes: ['id_ТаблицаУчастника'],
+                    transaction: t
+                });
+                const resultIds = resultRows.map(r => r.id_ТаблицаУчастника);
+                if (resultIds.length) {
+                    await Победители_среди_участников.destroy({ where: { id_ТаблицаУчастника: resultIds }, transaction: t });
+                }
+                await Таблица_Участников.destroy({ where: { id_Участника: pid }, transaction: t });
 
-        // 3. Если это Тренер
-        const trainer = await Тренер.findOne({ where: { id_Пользователя: userId } });
-        if (trainer) {
-            await trainer.destroy();
-        }
+                await Участник_в_соревновании.destroy({ where: { id_Участника: pid }, transaction: t });
+                await Состоит_в_команде.destroy({ where: { id_Участника: pid }, transaction: t });
+                await participant.destroy({ transaction: t });
+            }
 
-        // 4. Удаляем самого пользователя
-        await user.destroy();
+            // 2. Если это Судья — соревнования и протоколы НЕ удаляем, только снимаем судью
+            const judge = await Судья.findOne({ where: { id_Пользователя: userId }, transaction: t });
+            if (judge) {
+                const jid = judge.id_Судьи;
+                await Соревнование.update({ id_Судьи: null }, { where: { id_Судьи: jid }, transaction: t });
+                await Победители_среди_участников.update({ id_Судьи: null }, { where: { id_Судьи: jid }, transaction: t });
+                await Победители_среди_команд.update({ id_Судьи: null }, { where: { id_Судьи: jid }, transaction: t });
+                await judge.destroy({ transaction: t });
+            }
+
+            // 3. Если это Тренер — команды и ученики остаются без тренера
+            const trainer = await Тренер.findOne({ where: { id_Пользователя: userId }, transaction: t });
+            if (trainer) {
+                const tid = trainer.id_Тренера;
+                await Участник.update({ id_Тренера: null }, { where: { id_Тренера: tid }, transaction: t });
+                await Команда.update({ id_Тренера: null }, { where: { id_Тренера: tid }, transaction: t });
+                await trainer.destroy({ transaction: t });
+            }
+
+            // 4. Удаляем самого пользователя
+            await user.destroy({ transaction: t });
+        });
+
         res.json({ message: 'Пользователь удален' });
     } catch (error) {
         console.error('ОШИБКА УДАЛЕНИЯ:', error);
         res.status(500).json({ error: error.message });
     }
 });
+
 
 
 module.exports = router;

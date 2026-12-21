@@ -27,7 +27,12 @@ export default function JudgePanel() {
         setJudgeName({ firstName: me.Имя, lastName: me.Фамилия });
         
         const roleInfo = await getUserRoleInfo(me.id_Пользователя);
-        const currentJudgeId = roleInfo.judgeId || 1;
+        if (!roleInfo.judgeId) {
+          // Не подставляем чужой ID — показываем пустое расписание
+          showToast('Профиль судьи не найден. Обратитесь к администратору.', 'error');
+          return;
+        }
+        const currentJudgeId = roleInfo.judgeId;
         setJudgeId(currentJudgeId);
 
         const data = await getJudgeMatches(currentJudgeId);

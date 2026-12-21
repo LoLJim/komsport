@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents, getMe, logoutUser } from '../api';
+import { getProfile, updateProfile, getEvents, getMe, logoutUser, getTeams } from '../api';
 import { useToast } from '../context/ToastContext';
 
 export default function Profile() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
+  const [availableTeams, setAvailableTeams] = useState([]);
 
 
   // 1. Основные данные профиля
@@ -68,7 +69,10 @@ export default function Profile() {
         
         setProfileData(formattedData);
         setDraftData(formattedData);
-        setTeamInput(formattedData.team || ''); 
+        setTeamInput(formattedData.team || '');
+        // Загружаем реальный список команд для автодополнения
+        const teams = await getTeams();
+        setAvailableTeams(teams.map(t => ({ id: t.id_Команды, name: t.Название })));
 
         // Загружаем турниры
         const events = await getEvents();
@@ -168,6 +172,7 @@ export default function Profile() {
         height: updatedProfile.height,
         weight: updatedProfile.weight,
         rank: updatedProfile.rank,
+        gender: updatedProfile.gender,
         teamId: updatedProfile.teamId // <--- Отправляем ID команды
       });
 
@@ -461,9 +466,10 @@ export default function Profile() {
                     <label className="block mb-1.5 text-sm font-medium text-gray-700">Пол</label>
                     <select name="gender" value={draftData.gender || ''} onChange={handleDraftChange} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
                       <option value="">Не указан</option>
-                      <option value="male">Мужской</option>
-                      <option value="female">Женский</option>
+                      <option value="Мужской">Мужской</option>
+                      <option value="Женский">Женский</option>
                     </select>
+
                   </div>
                 </div>
 

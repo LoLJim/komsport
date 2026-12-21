@@ -199,24 +199,28 @@ const Победители_среди_команд = sequelize.define('Побе�
 Участник.belongsToMany(Команда, { 
     through: Состоит_в_команде, 
     foreignKey: 'id_Участника',
-    otherKey: 'id_Команды'
+    otherKey: 'id_Команды',
+    as: 'Команды'
 });
 Команда.belongsToMany(Участник, { 
     through: Состоит_в_команде, 
     foreignKey: 'id_Команды',
-    otherKey: 'id_Участника'
+    otherKey: 'id_Участника',
+    as: 'Участники'
 });
 
 // --- Соревнование <-> Команда (many-to-many через Команда_в_соревновании) ---
 Соревнование.belongsToMany(Команда, { 
     through: Команда_в_соревновании, 
     foreignKey: 'id_Соревнования',
-    otherKey: 'id_Команды'
+    otherKey: 'id_Команды',
+    as: 'Команды'
 });
 Команда.belongsToMany(Соревнование, { 
     through: Команда_в_соревновании, 
     foreignKey: 'id_Команды',
-    otherKey: 'id_Соревнования'
+    otherKey: 'id_Соревнования',
+    as: 'Соревнования'
 });
 
 // --- Соревнование <-> Участник (many-to-many через Участник_в_соревновании) ---
@@ -224,12 +228,14 @@ const Победители_среди_команд = sequelize.define('Побе�
 Соревнование.belongsToMany(Участник, { 
     through: Участник_в_соревновании, 
     foreignKey: 'id_Соревнования',
-    otherKey: 'id_Участника'
+    otherKey: 'id_Участника',
+    as: 'Участники'
 });
 Участник.belongsToMany(Соревнование, { 
     through: Участник_в_соревновании, 
     foreignKey: 'id_Участника',
-    otherKey: 'id_Соревнования'
+    otherKey: 'id_Соревнования',
+    as: 'Соревнования'
 });
 
 // --- Турнирная сетка ---

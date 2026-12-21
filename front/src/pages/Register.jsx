@@ -82,7 +82,6 @@ export default function Register() {
             <label className="block mb-1.5 text-sm font-medium text-gray-700">Роль</label>
             <select name="role" value={formData.role} onChange={handleChange} className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 appearance-none">
               <option value="Участник">Участник</option>
-              <option value="Тренер">Тренер (Капитан команды)</option>
               <option value="Судья">Судья</option>
             </select>
           </div>

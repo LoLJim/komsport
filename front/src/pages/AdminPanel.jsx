@@ -64,7 +64,7 @@ export default function AdminPanel() {
         name: `${u.Фамилия} ${u.Имя}`,
         email: u.Email,
         role: u.Роль,
-        status: 'Активен'
+        status: u.Статус_пользователя || 'Активен'
       })));
 
       setJudgesList(judgesData);
@@ -134,7 +134,7 @@ export default function AdminPanel() {
       date: form.startDate.value || '2025-01-01',
       address: form.location.value || 'Не указано',
       maxParticipants: Number(form.maxTeams.value) || 0,
-      judgeId: form.judgeId.value ? Number(form.judgeId.value) : 1, 
+      judgeId: form.judgeId.value ? Number(form.judgeId.value) : null, 
       sportTypeId: 1 
     };
 
