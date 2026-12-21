@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import EventCard from '../components/EventCard';
 import EventModal from '../components/EventModal';
 import { getEvents } from '../api';
+import { formatEvent } from '../utils/eventUtils';
+
 
 export default function Events() {
   const [tournaments, setTournaments] = useState([]);
@@ -12,22 +14,7 @@ export default function Events() {
     const fetchEvents = async () => {
       try {
         const data = await getEvents();
-        console.log(data);
-        const formatted = data.map(event => ({
-          id: event.id_Соревнования,
-          title: event.Название,
-          startDate: event.Дата_проведения,
-          endDate: event.Дата_проведения,
-          location: event.Адрес || event.Место_проведения || 'Место уточняется',
-          status: 'Скоро',
-          // Берем вид спорта из связи, если бэкенд его вернул
-          sport: event.Вид_спорта?.Название_вида || 'Спорт',
-          // Реальное количество записавшихся участников (из COUNT на бэкенде)
-          participants: event.registeredCount || 0,
-          description: event.Описание || '',
-          image: ''
-        }));
-        setTournaments(formatted);
+        setTournaments(data.map(formatEvent));
       } catch (err) {
         console.error('Ошибка загрузки:', err);
       } finally {

@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser } from '../api';import { useToast } from '../context/ToastContext'; // <-- Импорт Toast
+import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser, getSports, getCompetitionTypes } from '../api';
+import { formatEvent, formatDate } from '../utils/eventUtils';
 
 export default function AdminPanel() {
   const navigate = useNavigate();
@@ -23,30 +24,25 @@ export default function AdminPanel() {
   const [userSearch, setUserSearch] = useState('');
   const [judgeSearch, setJudgeSearch] = useState('');
   const [accessChecked, setAccessChecked] = useState(false); // Проверка роли еще не завершена
+  const [sportsList, setSportsList] = useState([]);
+  const [competitionTypes, setCompetitionTypes] = useState([]);
 
 
   // 2. Загрузка всех данных
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      const [eventsData, usersData, judgesData] = await Promise.all([
+      const [eventsData, usersData, judgesData, sportsData, typesData] = await Promise.all([
         getEvents(),
         getUsers(),
-        getJudges()
+        getJudges(),
+        getSports(),
+        getCompetitionTypes()
       ]);
 
-      setTournaments(eventsData.map(t => ({
-        id: t.id_Соревнования,
-        title: t.Название,
-        sport: 'Футбол', 
-        startDate: t.Дата_проведения,
-        endDate: t.Дата_проведения,
-        status: 'Скоро', 
-        participants: t.Максимальное_количество_участников || 0,
-        location: t.Адрес || t.Место_проведения || 'Не указано',
-        description: t.Описание || '',
-        judgeId: t.id_Судьи
-      })));
+      setTournaments(eventsData.map(formatEvent));
+      setSportsList(sportsData);
+      setCompetitionTypes(typesData);
 
       setUsersList(usersData.map(u => ({
         id: u.id_Пользователя,
@@ -146,11 +142,17 @@ export default function AdminPanel() {
     
     const tourData = {
       title: form.title.value,
-      date: form.startDate.value || '2025-01-01',
-      address: form.location.value || 'Не указано',
+      description: form.description.value,
+      date: form.startDate.value,
+      time: form.time.value,
+      deadline: form.deadline.value,
+      address: form.location.value,
       maxParticipants: Number(form.maxTeams.value) || 0,
-      judgeId: form.judgeId.value ? Number(form.judgeId.value) : null, 
-      sportTypeId: 1 
+      judgeId: form.judgeId.value ? Number(form.judgeId.value) : null,
+      sportTypeId: Number(form.sportTypeId.value),
+      competitionTypeId: form.competitionTypeId.value ? Number(form.competitionTypeId.value) : null,
+      format: form.format.value,
+      status: form.status.value
     };
 
     try {
@@ -185,10 +187,11 @@ export default function AdminPanel() {
   };
 
   const getStatusColor = (status) => {
-    if (status === 'Скоро') return 'bg-blue-50 text-blue-600';
+    if (status === 'Регистрация') return 'bg-blue-50 text-blue-600';
     if (status === 'Идет') return 'bg-orange-50 text-orange-600';
     if (status === 'Завершен') return 'bg-gray-100 text-gray-600';
-    if (status === 'Заблокирован') return 'bg-red-50 text-red-600';
+    if (status === 'Черновик') return 'bg-yellow-50 text-yellow-700';
+    if (status === 'Отменен' || status === 'Заблокирован') return 'bg-red-50 text-red-600';
     return 'bg-green-50 text-green-600';
   };
 
@@ -270,9 +273,9 @@ export default function AdminPanel() {
                         {tournaments.map((t) => (
                           <tr key={t.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
                             <td className="py-4 font-medium text-gray-900">{t.title}</td>
-                            <td className="py-4 text-sm text-gray-500">{t.startDate}</td>
+                            <td className="py-4 text-sm text-gray-500">{formatDate(t.startDate)}</td>
                             <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
-                            <td className="py-4 text-sm text-gray-900">{t.participants}</td>
+                            <td className="py-4 text-sm text-gray-900"><td className="py-4 text-sm text-gray-900">{t.registered} / {t.maxParticipants || '∞'}</td></td>
                             <td className="py-4 text-right">
                               <button onClick={() => openEditModal(t)} className="text-blue-500 hover:text-blue-700 mr-3">✏️</button>
                               <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-700">🗑️</button>
@@ -384,20 +387,61 @@ export default function AdminPanel() {
             
             <form onSubmit={handleSaveTournament} className="space-y-4">
               <div><label className="block mb-1 text-sm font-medium text-gray-700">Название</label><input name="title" required type="text" defaultValue={editingTournament?.title || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
+
+              <div><label className="block mb-1 text-sm font-medium text-gray-700">Описание</label><textarea name="description" rows={3} defaultValue={editingTournament?.description || ''} className="w-full px-3 py-2 border rounded-lg resize-none" /></div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>
+                  <select name="sportTypeId" required defaultValue={editingTournament?.sportId || ''} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option value="" disabled>Выберите...</option>
+                    {sportsList.map(s => <option key={s.id_Вида_Спорта} value={s.id_Вида_Спорта}>{s.Название_вида}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Тип</label>
+                  <select name="competitionTypeId" defaultValue={editingTournament?.typeId || ''} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option value="">Не указан</option>
+                    {competitionTypes.map(ct => <option key={ct.id_Типа_Соревнования} value={ct.id_Типа_Соревнования}>{ct.Название_типа}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Формат участия</label>
+                  <select name="format" defaultValue={editingTournament?.format || 'Индивидуальный'} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option value="Индивидуальный">Индивидуальный</option>
+                    <option value="Командный">Командный</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Статус</label>
+                  <select name="status" defaultValue={editingTournament?.status || 'Регистрация'} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    {['Черновик', 'Регистрация', 'Идет', 'Завершен', 'Отменен'].map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
               
               <div className="grid grid-cols-2 gap-4">
-                <div><label className="block mb-1 text-sm font-medium text-gray-700">Макс. команд</label><input name="maxTeams" type="number" defaultValue={editingTournament?.participants || 0} className="w-full px-3 py-2 border rounded-lg" /></div>
+                <div><label className="block mb-1 text-sm font-medium text-gray-700">Макс. участников</label><input name="maxTeams" type="number" min="0" defaultValue={editingTournament?.maxParticipants || 0} className="w-full px-3 py-2 border rounded-lg" /></div>
                 <div>
-                  <label className="block mb-1 text-sm font-medium text-gray-700">Судья</label>
-                  <select name="judgeId" defaultValue={editingTournament?.judgeId || '1'} className="w-full px-3 py-2 border rounded-lg bg-white">
+                  <label className="block mb-1 text-sm font-medium text-gray-700">Главный судья</label>
+                  <select name="judgeId" defaultValue={editingTournament?.judgeId || ''} className="w-full px-3 py-2 border rounded-lg bg-white">
+                    <option value="">Не назначен</option>
                     {judgesList.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div><label className="block mb-1 text-sm font-medium text-gray-700">Дата начала</label><input name="startDate" type="date" defaultValue={editingTournament?.startDate || ''} required className="w-full px-3 py-2 border rounded-lg" /></div>
-                <div><label className="block mb-1 text-sm font-medium text-gray-700">Место</label><input name="location" type="text" defaultValue={editingTournament?.location || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
+                <div><label className="block mb-1 text-sm font-medium text-gray-700">Дата проведения</label><input name="startDate" type="date" defaultValue={editingTournament?.startDate || ''} required className="w-full px-3 py-2 border rounded-lg" /></div>
+                <div><label className="block mb-1 text-sm font-medium text-gray-700">Время начала</label><input name="time" type="time" defaultValue={editingTournament?.time || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div><label className="block mb-1 text-sm font-medium text-gray-700">Запись до</label><input name="deadline" type="date" defaultValue={editingTournament?.deadline || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
+                <div><label className="block mb-1 text-sm font-medium text-gray-700">Место</label><input name="location" type="text" defaultValue={editingTournament?.address || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
               </div>
 
               <div className="pt-4 flex gap-3">

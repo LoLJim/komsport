@@ -6,6 +6,34 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 
+
+// Переводит тело запроса формы турнира в поля модели Соревнование.
+// Пустые строки превращаются в null, неуказанные поля пропускаются (для PUT)
+const toTournamentFields = (body) => {
+    const map = {
+        Название: body.title,
+        Описание: body.description,
+        Инициатор: body.initiator,
+        Место_проведения: body.place,
+        Адрес: body.address,
+        Дата_проведения: body.date,
+        Время_проведения: body.time,
+        Крайний_срок_записи: body.deadline,
+        Максимальное_количество_участников: body.maxParticipants,
+        Ограничение_по_возрасту: body.ageLimit,
+        id_Судьи: body.judgeId,
+        id_Вида_Спорта: body.sportTypeId,
+        id_Типа_Соревнования: body.competitionTypeId,
+        Формат_участия: body.format,
+        Статус: body.status
+    };
+    return Object.fromEntries(
+        Object.entries(map)
+            .filter(([, value]) => value !== undefined)
+            .map(([key, value]) => [key, value === '' ? null : value])
+    );
+};
+
 // Убираем пароль из объекта пользователя перед отправкой на фронт
 const toSafeUser = (user) => {
     const { Пароль, ...safeUser } = user.toJSON();
@@ -31,6 +59,9 @@ const {
     Участник, 
     Команда, 
     Соревнование, 
+    Категория,
+    Матч,
+    Тип_соревнования,
     Турнирная_Сетка, 
     Таблица_Команд, 
     Таблица_Участников, 
@@ -43,6 +74,7 @@ const {
     Тренер,
     Вид_спорта
 } = require('./models');
+
 
 // =====================================================================
 // 1. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ (Экраны Вход и Регистрация)
@@ -148,27 +180,64 @@ router.post('/register', async (req, res) => {
 
 router.get('/events', async (req, res) => {
     try {
+        // Количество заявок считаем подзапросом в том же SQL — без отдельного запроса на каждый турнир
         const events = await Соревнование.findAll({
+            attributes: {        
+                include: [
+                    [sequelize.literal(`(
+                        SELECT COUNT(*)::int FROM "Участник_в_соревновании" AS u
+                        WHERE u."id_Соревнования" = "Соревнование"."id_Соревнования"
+                          AND u."Статус_заявки" <> 'Отклонена'
+                    )`), 'registeredCount'],
+                    [sequelize.literal(`(
+                        SELECT COUNT(*)::int FROM "Команда_в_соревновании" AS k
+                        WHERE k."id_Соревнования" = "Соревнование"."id_Соревнования"
+                          AND k."Статус_заявки" <> 'Отклонена'
+                    )`), 'registeredTeams']
+                ]
+            },
+            include: [
+                { model: Вид_спорта, attributes: ['id_Вида_Спорта', 'Название_вида'] },
+                { model: Тип_соревнования, attributes: ['id_Типа_Соревнования', 'Название_типа'] },
+                { model: Категория, as: 'Категории', attributes: ['id_Категории', 'Название', 'Группа_инвалидности'] }
+            ],        
             order: [['Дата_проведения', 'DESC']]
         });
 
-        // Для каждого турнира считаем участников через нашу модель напрямую
-        const result = await Promise.all(events.map(async (e) => {
-            const count = await Участник_в_соревновании.count({
-                where: { id_Соревнования: e.id_Соревнования }
-            });
-            return {
-                ...e.toJSON(),
-                registeredCount: count
-            };
-        }));
-
-        res.json(result);
+        res.json(events);
     } catch (error) {
         console.error('ОШИБКА EVENTS:', error);
         res.status(500).json({ error: error.message });
     }
 });
+
+// =====================================================================
+// 2.1. СПРАВОЧНИКИ (для выпадающих списков)
+// =====================================================================
+
+router.get('/sports', async (req, res) => {
+    //  #swagger.tags = ['Dictionaries']
+    //  #swagger.summary = 'Список видов спорта'
+    try {
+        const sports = await Вид_спорта.findAll({ order: [['Название_вида', 'ASC']] });
+        res.json(sports);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/competition-types', async (req, res) => {
+    //  #swagger.tags = ['Dictionaries']
+    //  #swagger.summary = 'Список типов соревнований'
+    try {
+        const types = await Тип_соревнования.findAll({ order: [['Название_типа', 'ASC']] });
+        res.json(types);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+
 
 // =====================================================================
 // 3. ЛИЧНЫЙ КАБИНЕТ (Экран Профиль)
@@ -262,7 +331,7 @@ router.get('/teams/:teamId/details', async (req, res) => {
                 firstName: team.Тренер.Пользователь.Имя,
                 lastName: team.Тренер.Пользователь.Фамилия,
                 rank: team.Тренер.Спортивная_организация || 'Тренер',
-                experience: 'не указан' // В БД пока нет поля стажа тренера
+                experience: team.Тренер.Стаж_лет ? `${team.Тренер.Стаж_лет} лет` : 'не указан'
             } : null,
             players: team.Участники ? team.Участники.map(p => ({
                 id: p.id_Участника,
@@ -373,16 +442,12 @@ router.post('/admin/tournaments', async (req, res) => {
             description: 'Турнир успешно создан.' 
     } */
     try {
-        const { title, date, address, maxParticipants, judgeId, sportTypeId } = req.body;
-        
-        const tournament = await Соревнование.create({
-            Название: title,
-            Дата_проведения: date,
-            Адрес: address,
-            Максимальное_количество_участников: maxParticipants,
-            id_Судьи: judgeId,
-            id_Вида_Спорта: sportTypeId
-        });
+        const fields = toTournamentFields(req.body);
+        if (!fields.Название || !fields.Дата_проведения) {
+            return res.status(400).json({ error: 'Укажите название и дату проведения' });
+        }
+
+        const tournament = await Соревнование.create(fields);
         
         res.status(201).json({ message: 'Турнир создан', tournament });
     } catch (error) {
@@ -397,33 +462,22 @@ router.post('/admin/tournaments', async (req, res) => {
 router.get('/tournaments/:id/standings', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Tournaments']
     //  #swagger.summary = 'Турнирная таблица'
-    //  #swagger.description = 'Получение текущих позиций команд в соревновании.'
-    /*  #swagger.parameters['id'] = {
-            in: 'path',
-            description: 'ID соревнования',
-            required: true,
-            type: 'integer',
-            example: 1
-    } */
-    /*  #swagger.responses[200] = { 
-            description: 'Турнирная таблица.',
-            schema: [{ id_ТаблицаКоманды: 1, Очки_команды: 20, Номер_места_команды: 1, Команда: { Название: 'Спартак' } }] 
-    } */
+    //  #swagger.description = 'Позиции команд в конкретном соревновании.'
     try {
-        // Обратите внимание: в идеале нужно фильтровать по id_Соревнования, 
-        // но в нашей тестовой таблице нет прямой связи, поэтому отдаем всё
         const standings = await Таблица_Команд.findAll({
+            where: { id_Соревнования: req.params.id },
             include: [{
                 model: Команда,
-                attributes: ['Название']
+                attributes: ['id_Команды', 'Название']
             }],
-            order: [['Номер_места_команды', 'ASC']]
+            order: [['Номер_места_команды', 'ASC'], ['Очки_команды', 'DESC']]
         });
         res.json(standings);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 router.get('/tournaments/:id', async (req, res) => {
     //  #swagger.tags = ['Tournaments']
@@ -473,18 +527,11 @@ router.put('/admin/tournaments/:id', async (req, res) => {
     //  #swagger.tags = ['Admin']
     //  #swagger.summary = 'Редактировать турнир'
     try {
-        const { title, date, address, maxParticipants, judgeId, sportTypeId } = req.body;
         const tournament = await Соревнование.findByPk(req.params.id);
         if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
 
-        await tournament.update({
-            Название: title || tournament.Название,
-            Дата_проведения: date || tournament.Дата_проведения,
-            Адрес: address || tournament.Адрес,
-            Максимальное_количество_участников: maxParticipants !== undefined ? maxParticipants : tournament.Максимальное_количество_участников,
-            id_Судьи: judgeId || tournament.id_Судьи,
-            id_Вида_Спорта: sportTypeId || tournament.id_Вида_Спорта
-        });
+        // Обновляются только переданные поля
+        await tournament.update(toTournamentFields(req.body));
 
         res.json({ message: 'Турнир обновлен', tournament });
     } catch (error) {
@@ -496,33 +543,16 @@ router.delete('/admin/tournaments/:id', async (req, res) => {
     //  #swagger.tags = ['Admin']
     //  #swagger.summary = 'Удалить турнир'
     try {
-        const id = req.params.id;
-        const tournament = await Соревнование.findByPk(id);
-        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
-
-        // Удаляем все зависимые записи в одной транзакции:
-        // либо удалится всё, либо ничего
-        await sequelize.transaction(async (t) => {
-            await Победители_среди_участников.destroy({ where: { id_Соревнования: id }, transaction: t });
-            await Победители_среди_команд.destroy({ where: { id_Соревнования: id }, transaction: t });
-            await Участник_в_соревновании.destroy({ where: { id_Соревнования: id }, transaction: t });
-            await Команда_в_соревновании.destroy({ where: { id_Соревнования: id }, transaction: t });
-
-            // Сетка ссылается сама на себя — сначала разрываем связи родитель/потомок
-            await Турнирная_Сетка.update(
-                { id_Родительской_Сетки: null },
-                { where: { id_Соревнования: id }, transaction: t }
-            );
-            await Турнирная_Сетка.destroy({ where: { id_Соревнования: id }, transaction: t });
-
-            await tournament.destroy({ transaction: t });
-        });
-
+        // Заявки, категории, сетка, матчи, таблицы и победители
+        // удаляются каскадно на уровне БД (ON DELETE CASCADE)
+        const deleted = await Соревнование.destroy({ where: { id_Соревнования: req.params.id } });
+        if (!deleted) return res.status(404).json({ error: 'Турнир не найден' });
         res.json({ message: 'Турнир удален' });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 
 // =====================================================================
@@ -553,8 +583,8 @@ router.get('/admin/judges', async (req, res) => {
         const formatted = judges.map(j => ({
             id: j.id_Судьи,
             name: j.Пользователь ? `${j.Пользователь.Фамилия} ${j.Пользователь.Имя}` : 'Неизвестно',
-            category: 'Высшая', // В БД пока нет этого поля, ставим заглушку
-            experience: `${j.Возраст} лет`,
+            category: j.Категория_судьи || 'Не указана',
+            experience: j.Стаж_лет ? `${j.Стаж_лет} лет` : 'Не указан',
             restrictions: 'Нет'
         }));
         res.json(formatted);
@@ -762,6 +792,13 @@ router.get('/user-role/:userId', requireSelfOrAdmin, async (req, res) => {
     }
 });
 
+// Название стороны матча: команда (футбол) или участник (бокс, шахматы)
+const matchSideName = (team, participant, fallback) => {
+    if (team) return team.Название;
+    if (participant?.Пользователь) return `${participant.Пользователь.Фамилия} ${participant.Пользователь.Имя}`;
+    return fallback;
+};
+
 router.get('/judge/:judgeId/matches', async (req, res) => {
     try {
         const ownJudgeId = await getCurrentJudgeId(req.user);
@@ -770,25 +807,40 @@ router.get('/judge/:judgeId/matches', async (req, res) => {
             return res.status(403).json({ error: 'Нет доступа к расписанию другого судьи' });
         }
 
-        const matches = await Соревнование.findAll({
-            where: { id_Судьи: req.params.judgeId }
+        const participantInclude = (as) => ({
+            model: Участник,
+            as,
+            attributes: ['id_Участника'],
+            include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
+        });
+
+        const matches = await Матч.findAll({
+            where: { id_Судьи: req.params.judgeId },
+            include: [
+                { model: Соревнование, attributes: ['Название', 'Адрес', 'Место_проведения'] },
+                { model: Команда, as: 'Команда1', attributes: ['Название'] },
+                { model: Команда, as: 'Команда2', attributes: ['Название'] },
+                participantInclude('Участник1'),
+                participantInclude('Участник2')
+            ],
+            order: [['Дата', 'ASC'], ['Время', 'ASC']]
         });
         
         const formatted = matches.map(m => ({
-            id: m.id_Соревнования,
-            tournament: m.Название,
-            location: m.Адрес || 'Не указано',
-            date: m.Дата_проведения,
-            time: m.Время_проведения || '00:00',
-            homeTeam: 'Команда А', 
-            awayTeam: 'Команда Б',
-            homeScore: m.Счет_Хозяева || 0,
-            awayScore: m.Счет_Гости || 0,
+            id: m.id_Матча,
+            tournament: m.Соревнование?.Название || 'Без названия',
+            location: m.Соревнование?.Адрес || m.Соревнование?.Место_проведения || 'Не указано',
+            date: m.Дата,
+            time: m.Время ? m.Время.slice(0, 5) : '00:00', // "12:00:00" -> "12:00"
+            homeTeam: matchSideName(m.Команда1, m.Участник1, 'Не определен'),
+            awayTeam: matchSideName(m.Команда2, m.Участник2, 'Не определен'),
+            homeScore: Number(m.Счет_1) || 0, // NUMERIC приходит строкой
+            awayScore: Number(m.Счет_2) || 0,
             timer: m.Таймер || '00:00',
-            homeFouls: m.Нарушения_Хозяева || 0,
-            awayFouls: m.Нарушения_Гости || 0,
+            homeFouls: m.Нарушения_1 || 0,
+            awayFouls: m.Нарушения_2 || 0,
             comment: m.Комментарий_Судьи || '',
-            status: m.Статус_Матча || 'Ожидает'
+            status: m.Статус || 'Ожидает'
         }));
         res.json(formatted);
     } catch (error) {
@@ -799,7 +851,7 @@ router.get('/judge/:judgeId/matches', async (req, res) => {
 router.put('/judge/matches/:id/protocol', async (req, res) => {
     try {
         const { homeScore, awayScore, timer, homeFouls, awayFouls, comment, status } = req.body;
-        const match = await Соревнование.findByPk(req.params.id);
+        const match = await Матч.findByPk(req.params.id);
         if (!match) return res.status(404).json({ error: 'Матч не найден' });
 
         // Судья может править только назначенные ему матчи
@@ -809,14 +861,15 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
         }
 
         await match.update({
-            Счет_Хозяева: homeScore ?? match.Счет_Хозяева,
-            Счет_Гости: awayScore ?? match.Счет_Гости,
+            Счет_1: homeScore ?? match.Счет_1,
+            Счет_2: awayScore ?? match.Счет_2,
             Таймер: timer ?? match.Таймер,
-            Нарушения_Хозяева: homeFouls ?? match.Нарушения_Хозяева,
-            Нарушения_Гости: awayFouls ?? match.Нарушения_Гости,
+            Нарушения_1: homeFouls ?? match.Нарушения_1,
+            Нарушения_2: awayFouls ?? match.Нарушения_2,
             Комментарий_Судьи: comment ?? match.Комментарий_Судьи,
-            Статус_Матча: status ?? match.Статус_Матча
+            Статус: status ?? match.Статус
         });
+        // Пересчет турнирной таблицы и продвижение победителя по сетке — этап 5
 
         res.json({ message: 'Протокол сохранен', match });
     } catch (error) {
@@ -824,6 +877,7 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 // --- БЛОКИРОВКА / РАЗБЛОКИРОВКА ПОЛЬЗОВАТЕЛЯ ---
 router.put('/admin/users/:id/status', async (req, res) => {

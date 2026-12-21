@@ -8,19 +8,20 @@ export default function AccountSettings({ role, onSave }) {
   const [saving, setSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [error, setError] = useState(null);
+  const [userId, setUserId] = useState(null);
 
   // Загружаем данные из БД при монтировании
   useEffect(() => {
     const loadUserData = async () => {
       try {
         const me = await getMe();
+        setUserId(me.id_Пользователя);
         setFirstName(me.Имя || '');
         setLastName(me.Фамилия || '');
       } catch (err) {
         console.error('Ошибка загрузки данных:', err);
-        // Если не авторизован, ставим дефолтные значения
-        if (role === 'admin') setFirstName('Администратор');
-        if (role === 'judge') setFirstName('Алексей');
+        // Не подставляем вымышленные данные — родительская панель сама отправит на вход при 401
+        setError('Не удалось загрузить данные профиля');
       } finally {
         setLoading(false);
       }
@@ -34,20 +35,17 @@ export default function AccountSettings({ role, onSave }) {
     setError(null);
 
     try {
-      // 1. Получаем ID текущего пользователя
-      const me = await getMe();
-      
-      // 2. Отправляем данные на бэкенд
-      await updateProfile(me.id_Пользователя, {
+      // 1. Отправляем данные на бэкенд (ID получен при загрузке)
+      await updateProfile(userId, {
         firstName,
         lastName
       });
       
-      // 3. Показываем успех
+      // 2. Показываем успех
       setIsSaved(true);
       setTimeout(() => setIsSaved(false), 3000);
 
-      // 4. Если передали onSave, вызываем его для обновления шапки/родителя
+      // 3. Если передали onSave, вызываем его для обновления шапки/родителя
       if (onSave) onSave({ firstName, lastName });
 
     } catch (err) {
@@ -103,7 +101,7 @@ export default function AccountSettings({ role, onSave }) {
 
         <button 
           type="submit" 
-          disabled={saving}
+          disabled={saving || !userId}
           className={`px-6 py-2.5 font-medium text-white transition-colors rounded-lg ${
             saving ? 'bg-blue-400 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700'
           }`}

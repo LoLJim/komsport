@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import { getEvents } from '../api'; // <-- API
+import { formatEvent } from '../utils/eventUtils';
+
 
 export default function Tables() {
   const navigate = useNavigate();
@@ -12,18 +14,7 @@ export default function Tables() {
     const fetchEvents = async () => {
       try {
         const data = await getEvents();
-        const formatted = data.map(t => ({
-          id: t.id_Соревнования,
-          title: t.Название,
-          sport: 'Футбол', 
-          startDate: t.Дата_проведения,
-          endDate: t.Дата_проведения,
-          status: 'Скоро', 
-          participants: t.Максимальное_количество_участников || 0,
-          location: t.Адрес || t.Место_проведения || 'Не указано',
-          image: ''
-        }));
-        setTournaments(formatted);
+        setTournaments(data.map(formatEvent));
       } catch (err) {
         console.error('Ошибка загрузки турниров:', err);
       } finally {

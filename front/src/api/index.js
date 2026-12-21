@@ -63,6 +63,15 @@ export const getProfile = async (userId) => {
   });
 };
 
+// --- СПРАВОЧНИКИ ---
+export const getSports = async () => {
+  return apiRequest('/sports', { method: 'GET' });
+};
+
+export const getCompetitionTypes = async () => {
+  return apiRequest('/competition-types', { method: 'GET' });
+};
+
 // =====================================================================
 // 4. КОМАНДЫ
 // =====================================================================
@@ -91,6 +100,12 @@ export const getTeam = async (teamId) => {
  * @param {number} tournamentData.maxParticipants - Макс. кол-во участников
  * @param {number} tournamentData.judgeId - ID судьи
  * @param {number} tournamentData.sportTypeId - ID вида спорта
+ * @param {number} tournamentData.competitionTypeId - ID типа соревнования
+ * @param {string} tournamentData.format - Формат участия (Индивидуальный, Командный)
+ * @param {string} tournamentData.status - Статус (Черновик, Регистрация, Идет, Завершен, Отменен)
+ * @param {string} tournamentData.time - Время начала (HH:MM)
+ * @param {string} tournamentData.deadline - Крайний срок записи (YYYY-MM-DD)
+ * @param {string} tournamentData.description - Описание
  * @returns {Promise<Object>} Созданный турнир
  */
 export const createTournament = async (tournamentData) => {
