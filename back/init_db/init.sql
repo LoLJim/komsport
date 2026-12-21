@@ -2,6 +2,8 @@
 -- 1. БАЗОВЫЕ СПРАВОЧНИКИ И РОЛИ
 -- =====================================================================
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE TABLE Пользователь (
     id_Пользователя SERIAL PRIMARY KEY,
     Логин VARCHAR(100) UNIQUE NOT NULL,
