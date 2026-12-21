@@ -4,6 +4,8 @@ import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser, getSports, getCompetitionTypes } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
+import { useToast } from '../context/ToastContext';
+
 
 export default function AdminPanel() {
   const navigate = useNavigate();

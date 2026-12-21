@@ -5,6 +5,7 @@ import { getEvents } from '../api';
 import { formatEvent } from '../utils/eventUtils';
 
 
+
 export default function Events() {
   const [tournaments, setTournaments] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
