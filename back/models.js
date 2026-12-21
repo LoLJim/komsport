@@ -107,6 +107,17 @@ const Турнирная_Сетка = sequelize.define('Турнирная_Се�
     Название_этапа: { type: DataTypes.STRING, field: 'Название_этапа' }
 }, { tableName: 'Турнирная_Сетка' });
 
+const Матч_Сетки = sequelize.define('Матч_Сетки', {
+    id_Матча: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Матча' },
+    id_Сетки: { type: DataTypes.INTEGER, field: 'id_Сетки' },
+    id_Участника_1: { type: DataTypes.INTEGER, field: 'id_Участника_1' },
+    id_Участника_2: { type: DataTypes.INTEGER, field: 'id_Участника_2' },
+    Счет_Участника_1: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Счет_Участника_1' },
+    Счет_Участника_2: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Счет_Участника_2' },
+    Статус_Матча: { type: DataTypes.STRING, defaultValue: 'Ожидает', field: 'Статус_Матча' },
+    id_Победителя: { type: DataTypes.INTEGER, field: 'id_Победителя' }
+}, { tableName: 'Матч_Сетки' });
+
 const Таблица_Участников = sequelize.define('Таблица_Участников', {
     id_ТаблицаУчастника: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_ТаблицаУчастника' },
     id_Участника: { type: DataTypes.INTEGER, field: 'id_Участника' },
@@ -236,6 +247,14 @@ const Победители_среди_команд = sequelize.define('Побе�
 Соревнование.hasMany(Турнирная_Сетка, { foreignKey: 'id_Соревнования' });
 Турнирная_Сетка.belongsTo(Соревнование, { foreignKey: 'id_Соревнования' });
 
+// --- Матчи сетки: этап <-> матчи, матчи <-> участники (с явными алиасами) ---
+Турнирная_Сетка.hasMany(Матч_Сетки, { foreignKey: 'id_Сетки', as: 'Матчи' });
+Матч_Сетки.belongsTo(Турнирная_Сетка, { foreignKey: 'id_Сетки', as: 'Этап' });
+
+Матч_Сетки.belongsTo(Участник, { foreignKey: 'id_Участника_1', as: 'УчастникПервый' });
+Матч_Сетки.belongsTo(Участник, { foreignKey: 'id_Участника_2', as: 'УчастникВторой' });
+Матч_Сетки.belongsTo(Участник, { foreignKey: 'id_Победителя', as: 'Победитель' });
+
 // --- Таблица команд <-> Команда (для include в /standings) ---
 Команда.hasMany(Таблица_Команд, { foreignKey: 'id_Команды' });
 Таблица_Команд.belongsTo(Команда, { foreignKey: 'id_Команды' });
@@ -266,6 +285,7 @@ module.exports = {
     Команда,
     Соревнование,
     Турнирная_Сетка,
+    Матч_Сетки,
     Таблица_Участников,
     Таблица_Команд,
     Участник_в_соревновании,

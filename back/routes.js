@@ -8,6 +8,7 @@ const {
     Команда, 
     Соревнование, 
     Турнирная_Сетка, 
+    Матч_Сетки,
     Таблица_Команд, 
     Таблица_Участников, 
     Участник_в_соревновании,
@@ -384,7 +385,7 @@ router.get('/tournaments/:id', async (req, res) => {
 router.get('/tournaments/:id/bracket', async (req, res) => {
     //  #swagger.tags = ['Tournaments']
     //  #swagger.summary = 'Сетка плей-офф'
-    //  #swagger.description = 'Возвращает структуру вложенных турнирных сеток (1/4, 1/2, финал).'
+    //  #swagger.description = 'Возвращает этапы турнирной сетки (1/4, 1/2, финал) вместе с матчами и участниками.'
     /*  #swagger.parameters['id'] = {
             in: 'path',
             description: 'ID соревнования',
@@ -394,16 +395,31 @@ router.get('/tournaments/:id/bracket', async (req, res) => {
     } */
     /*  #swagger.responses[200] = { 
             description: 'Сетка плей-офф.',
-            schema: [{ id_Сетки: 1, Уровень_вложенности: 1, Название_этапа: '1/4 финала' }] 
+            schema: [{ id_Сетки: 1, Уровень_вложенности: 1, Название_этапа: '1/4 финала', id_Родительской_Сетки: 2, Матчи: [] }] 
     } */
     try {
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) {
+            return res.status(404).json({ error: 'Турнир не найден' });
+        }
+
         const bracket = await Турнирная_Сетка.findAll({
             where: { id_Соревнования: req.params.id },
-            order: [['Уровень_вложенности', 'ASC']]
+            order: [['Уровень_вложенности', 'ASC']],
+            include: [{
+                model: Матч_Сетки,
+                as: 'Матчи',
+                include: [
+                    { model: Участник, as: 'УчастникПервый', include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }] },
+                    { model: Участник, as: 'УчастникВторой', include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }] },
+                    { model: Участник, as: 'Победитель', attributes: ['id_Участника'] }
+                ]
+            }]
         });
         res.json(bracket);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error('Ошибка получения сетки плей-офф:', error);
+        res.status(500).json({ error: 'Не удалось получить сетку плей-офф' });
     }
 });
 
