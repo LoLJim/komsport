@@ -697,19 +697,12 @@ router.post('/tournaments/:id/register', requireAuth, async (req, res) => {
 });
 
 
-router.get('/me', async (req, res) => {
-    try {
-        if (!req.session.userId) {
-            return res.status(401).json({ error: 'Не авторизован' });
-        }
-        const user = await Пользователь.findByPk(req.session.userId, {
-            attributes: { exclude: ['Пароль'] }
-        });
-        res.json(user);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
+router.get('/me', requireAuth, async (req, res) => {
+    // requireAuth уже загрузил пользователя из БД (без пароля)
+    // и отклонил заблокированных и удаленных
+    res.json(req.user);
 });
+
 
 
 router.post('/logout', (req, res) => {

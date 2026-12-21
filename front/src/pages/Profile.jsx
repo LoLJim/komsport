@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents, getMe, logoutUser, getTeams } from '../api';
+import { getProfile, updateProfile, getEvents, getMe, logoutUser, getAllTeams } from '../api';
 import { useToast } from '../context/ToastContext';
 
 export default function Profile() {
@@ -65,7 +65,7 @@ export default function Profile() {
         setDraftData(formattedData);
         setTeamInput(formattedData.team || '');
         // Загружаем реальный список команд для автодополнения
-        const teams = await getTeams();
+        const teams = await getAllTeams();
         setAvailableTeams(teams.map(t => ({ id: t.id_Команды, name: t.Название })));
 
         // Загружаем турниры
@@ -90,7 +90,7 @@ export default function Profile() {
 
       } catch (err) {
         console.error('Ошибка загрузки профиля:', err);
-        if (err.message.includes('авторизован')) navigate('/login');
+        if (err.status === 401) navigate('/login');
 
       } finally {
         setLoading(false);

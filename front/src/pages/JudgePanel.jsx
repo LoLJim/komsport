@@ -54,8 +54,11 @@ export default function JudgePanel() {
         }));
         setAssignedMatches(formatted);
       } catch (err) {
-        if (err.message.includes('авторизован') || err.message.includes('401')) {
+        if (err.status === 401) {
           navigate('/login');
+        } else if (err.status === 403) {
+          // Вошел не судья (например, участник открыл /judge вручную)
+          navigate('/');
         } else {
           console.error('Ошибка загрузки:', err);
         }

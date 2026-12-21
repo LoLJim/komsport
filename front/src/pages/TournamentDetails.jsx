@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { getTournamentById, getStandings, getBracket } from '../api';
 
 export default function TournamentDetails() {
@@ -11,6 +11,7 @@ export default function TournamentDetails() {
   const [bracket, setBracket] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [needAuth, setNeedAuth] = useState(false);
 
   const tableRef = useRef(null);
   const playoffRef = useRef(null);
@@ -28,6 +29,7 @@ export default function TournamentDetails() {
           const standingsData = await getStandings(id);
           setStandings(standingsData);
         } catch (e) {
+          if (e.status === 401) setNeedAuth(true);
           setStandings([]);
         }
 
@@ -36,6 +38,7 @@ export default function TournamentDetails() {
           const bracketData = await getBracket(id);
           setBracket(bracketData);
         } catch (e) {
+          if (e.status === 401) setNeedAuth(true);
           setBracket([]);
         }
 
@@ -73,7 +76,14 @@ export default function TournamentDetails() {
           <h1 className="text-3xl font-bold text-gray-900 mb-2">{tournament.Название}</h1>
           <p className="text-gray-500">{tournament.Описание || 'Описание турнира...'}</p>
         </div>
-
+        
+        {needAuth && (
+          <div className="mb-6 p-4 text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-xl">
+            Турнирные таблицы доступны только зарегистрированным пользователям.{' '}
+            <Link to="/login" className="font-medium underline">Войдите</Link> или{' '}
+            <Link to="/register" className="font-medium underline">зарегистрируйтесь</Link>.
+          </div>
+        )}
         <div className="sticky top-16 z-40 bg-gray-50/90 backdrop-blur-sm py-4 mb-6 border-b border-gray-200 flex gap-6">
           <button onClick={() => scrollToSection(tableRef)} className="text-sm font-medium text-gray-500 hover:text-blue-600 transition-colors">Таблица</button>
           <button onClick={() => scrollToSection(playoffRef)} className="text-sm font-medium text-gray-500 hover:text-blue-600 transition-colors">Сетка плей-офф</button>

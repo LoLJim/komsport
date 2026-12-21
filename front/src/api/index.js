@@ -167,13 +167,15 @@ export const getJudgeMatches = async (judgeId) => {
   return apiRequest(`/judge/${judgeId}/matches`, { method: 'GET' });
 };
 
+
 // --- ЗАПИСЬ НА ТУРНИР ---
-export const registerForTournament = async (tournamentId, userId) => {
+// Пользователь определяется по сессии на сервере, userId передавать не нужно
+export const registerForTournament = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/register`, {
     method: 'POST',
-    body: JSON.stringify({ userId }),
   });
 };
+
 
 export const getMe = async () => {
   return apiRequest('/me', { method: 'GET' });

@@ -1,19 +1,31 @@
 const BASE_URL = '/api';
 
 export const apiRequest = async (endpoint, options = {}) => {
+  // Отделяем headers, чтобы ...restOptions не затер Content-Type
+  const { headers, ...restOptions } = options;
+
   const response = await fetch(`${BASE_URL}${endpoint}`, {
+    credentials: 'include', // <--- ВАЖНО: отправляем куки с сессией
+    ...restOptions,
     headers: {
       'Content-Type': 'application/json',
-      ...options.headers,
+      ...headers,
     },
-    credentials: 'include', // <--- ВАЖНО: отправляем куки с сессией
-    ...options,
   });
 
-  const data = await response.json();
+  // Сервер может вернуть не JSON (502 от прокси, HTML-страница ошибки, пустой ответ)
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
 
   if (!response.ok) {
-    throw new Error(data.error || 'Что-то пошло не так');
+    const error = new Error(data?.error || `Ошибка сервера (${response.status})`);
+    error.status = response.status; // 401 — не авторизован, 403 — нет прав, 404 — не найдено
+    throw error;
   }
 
   return data;
