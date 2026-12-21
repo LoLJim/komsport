@@ -1,0 +1,87 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: sports_postgres
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_DB: sports_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./back/init_db:/docker-entrypoint-initdb.d
+    networks:
+      - sports_network
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: sports_pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: adminpassword
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+    networks:
+      - sports_network
+
+  backend:
+    build:
+      context: ./back
+      dockerfile: Dockerfile.dev
+    container_name: sports_backend
+    ports:
+      - "3000:3000"
+    environment:
+      - DB_HOST=postgres
+      - DB_USER=admin
+      - DB_PASSWORD=adminpassword
+      - DB_NAME=sports_db
+      - PORT=3000
+      - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      - postgres
+    restart: always
+    networks:
+      - sports_network
+    develop:
+      watch:
+        - action: sync
+          path: ./back
+          target: /app
+          ignore:
+            - node_modules/
+        - action: rebuild
+          path: ./back/package.json
+
+  frontend:
+    build:
+      context: ./front
+      dockerfile: Dockerfile.dev
+    container_name: sports_frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      - backend
+    networks:
+      - sports_network
+    develop:
+      watch:
+        - action: sync
+          path: ./front
+          target: /app
+          ignore:
+            - node_modules/
+        - action: rebuild
+          path: ./front/package.json
+
+volumes:
+  postgres_data:
+
+networks:
+  sports_network:
+    driver: bridge

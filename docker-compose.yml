@@ -1,7 +1,4 @@
-version: '3.8'
-
 services:
-  # --- Сервис Базы Данных ---
   postgres:
     image: postgres:15-alpine
     container_name: sports_postgres
@@ -13,11 +10,10 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./back/init_db:/docker-entrypoint-initdb.d # Путь к скрипту инициализации БД
+      - ./back/init_db:/docker-entrypoint-initdb.d
     networks:
       - sports_network
 
-  # --- Сервис pgAdmin (Веб-интерфейс БД) ---
   pgadmin:
     image: dpage/pgadmin4
     container_name: sports_pgadmin
@@ -34,7 +30,7 @@ services:
   backend:
     build:
       context: ./back
-      dockerfile: Dockerfile.dev   # <--- используем dev-версию
+      dockerfile: Dockerfile
     container_name: sports_backend
     ports:
       - "3000:3000"
@@ -44,45 +40,24 @@ services:
       - DB_PASSWORD=adminpassword
       - DB_NAME=sports_db
       - PORT=3000
-      - CHOKIDAR_USEPOLLING=true   # <--- важно для VirtualBox
     depends_on:
       - postgres
     restart: always
     networks:
       - sports_network
-    develop:
-      watch:
-        - action: sync
-          path: ./back
-          target: /app
-          ignore:
-            - node_modules/
-        - action: rebuild
-          path: ./back/package.json
 
-  # --- Сервис Фронтенда ---
   frontend:
     build:
       context: ./front
-      dockerfile: Dockerfile.dev   # <--- dev-версия
+      dockerfile: Dockerfile
     container_name: sports_frontend
     ports:
-      - "5173:5173"                # <--- порт Vite (не 8080!)
+      - "8080:80"
     depends_on:
       - backend
     networks:
       - sports_network
-    develop:
-      watch:
-        - action: sync
-          path: ./front
-          target: /app
-          ignore:
-            - node_modules/
-        - action: rebuild
-          path: ./front/package.json
 
-# --- Общие тома и сети ---
 volumes:
   postgres_data:
 
