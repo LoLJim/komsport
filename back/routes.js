@@ -3,7 +3,7 @@ const { sequelize } = require('./models'); // <-- в начале файла, е
 
 const router = express.Router();
 
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 
 // Убираем пароль из объекта пользователя перед отправкой на фронт
