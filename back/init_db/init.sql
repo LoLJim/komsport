@@ -121,25 +121,11 @@ CREATE TABLE Соревнование (
 
 CREATE TABLE Турнирная_Сетка (
     id_Сетки SERIAL PRIMARY KEY,
-    id_Соревнования INT REFERENCES Соревнование(id_Соревнования) ON DELETE CASCADE,
+    id_Соревнования INT REFERENCES Соревнование(id_Соревнования),
     Уровень_вложенности INT,
-    id_Родительской_Сетки INT REFERENCES Турнирная_Сетка(id_Сетки) ON DELETE SET NULL,
+    id_Родительской_Сетки INT REFERENCES Турнирная_Сетка(id_Сетки),
     Название_этапа VARCHAR(255)
 );
-
--- Матчи турнирной сетки (пары участников внутри этапа плей-офф)
-CREATE TABLE Матч_Сетки (
-    id_Матча SERIAL PRIMARY KEY,
-    id_Сетки INT REFERENCES Турнирная_Сетка(id_Сетки) ON DELETE CASCADE,
-    id_Участника_1 INT REFERENCES Участник(id_Участника) ON DELETE SET NULL,
-    id_Участника_2 INT REFERENCES Участник(id_Участника) ON DELETE SET NULL,
-    Счет_Участника_1 INT DEFAULT 0,
-    Счет_Участника_2 INT DEFAULT 0,
-    Статус_Матча VARCHAR(50) DEFAULT 'Ожидает',
-    id_Победителя INT REFERENCES Участник(id_Участника) ON DELETE SET NULL
-);
-
-CREATE INDEX idx_матч_сетки_сетка ON Матч_Сетки(id_Сетки);
 
 CREATE TABLE Участник_в_соревновании (
     id_Участника INT REFERENCES Участник(id_Участника),
