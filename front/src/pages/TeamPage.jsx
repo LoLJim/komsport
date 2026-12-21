@@ -1,5 +1,5 @@
-import {Link, useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import {useState, useEffect } from 'react';
+import {Link, useParams, useNavigate } from 'react-router-dom';
 import { getMe, getTeamDetails } from '../api'; // <-- Импорт API
 
 export default function TeamPage() {
