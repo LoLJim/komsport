@@ -22,19 +22,8 @@ export default function AdminPanel() {
 
   const [userSearch, setUserSearch] = useState('');
   const [judgeSearch, setJudgeSearch] = useState('');
+  const [accessChecked, setAccessChecked] = useState(false); // Проверка роли еще не завершена
 
-  useEffect(() => {
-    const loadAdminProfile = async () => {
-      try {
-        const me = await getMe();
-        setAdminName({ firstName: me.Имя, lastName: me.Фамилия });
-      } catch (err) {
-        // Если сессии нет — кидаем на вход
-        navigate('/login');
-      }
-    };
-    loadAdminProfile();
-  }, [navigate]);
 
   // 2. Загрузка всех данных
   const fetchAllData = async () => {
@@ -71,13 +60,39 @@ export default function AdminPanel() {
 
     } catch (err) {
       console.error('Ошибка загрузки данных:', err);
+      if (err.status === 401 || err.status === 403) {
+        // Сессия истекла, пользователя заблокировали или лишили прав
+        navigate('/login', { replace: true });
+        return;
+      }
       showToast('Ошибка загрузки данных', 'error');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchAllData(); }, []);
+    // 1. Проверка доступа: панель только для администратора.
+  // Данные загружаем только после успешной проверки роли
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const me = await getMe();
+        if (me.Роль !== 'Администратор') {
+          // Вошел, но не админ — отправляем на главную
+          navigate('/', { replace: true });
+          return;
+        }
+        setAdminName({ firstName: me.Имя, lastName: me.Фамилия });
+        setAccessChecked(true);
+        await fetchAllData();
+      } catch (err) {
+        // Если сессии нет — кидаем на вход
+        navigate('/login', { replace: true });
+      }
+    };
+    init();
+  }, [navigate]);
+
 
   // 3. Выход из системы
   const handleLogout = async () => {
@@ -185,6 +200,10 @@ export default function AdminPanel() {
     { id: 'teams', label: 'Команды', icon: '🛡️' },
     { id: 'settings', label: 'Настройки', icon: '⚙️' },
   ];
+
+  if (!accessChecked) {
+    return <div className="flex items-center justify-center min-h-screen text-gray-500">Проверка доступа...</div>;
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50 font-sans">
