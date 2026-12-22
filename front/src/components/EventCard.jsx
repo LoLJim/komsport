@@ -1,6 +1,6 @@
 import { formatDate, getEventStatusColor } from '../utils/eventUtils';
 
-export default function EventCard({ event, isAdminView = false, onDelete, onEdit, onDetailsClick }) {
+export default function EventCard({ event, isAdminView = false, onDelete, onEdit, onManage, onDetailsClick }) {
   // Одна дата, если соревнование однодневное
   const dateText = event.endDate && event.endDate !== event.startDate
     ? `${formatDate(event.startDate)} — ${formatDate(event.endDate)}`
@@ -43,9 +43,16 @@ export default function EventCard({ event, isAdminView = false, onDelete, onEdit
           
           {isAdminView ? (
             <div className="flex gap-2">
+              <div className="flex gap-2">
+              {onManage && (
+                <button onClick={() => onManage(event)} className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
+                  Заявки
+                </button>
+              )}
               <button onClick={() => onEdit && onEdit(event)} className="px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors">
                 Ред.
               </button>
+
               <button onClick={() => onDelete && onDelete(event.id)} className="px-3 py-1.5 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors">
                 Удал.
               </button>

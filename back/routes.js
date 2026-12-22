@@ -152,6 +152,166 @@ const destroyUserSessions = async (userId, exceptSid = null) => {
     );
 };
 
+// --- Прием заявок ---
+
+const APPLICATION_STATUSES = ['Подана', 'Одобрена', 'Отклонена'];
+
+// Ошибка с HTTP-статусом: выбрасывается внутри транзакции, обрабатывается в sendError
+const httpError = (status, message, code) => Object.assign(new Error(message), { status, code });
+
+const sendError = (res, error) => {
+    if (error.status) return res.status(error.status).json({ error: error.message, code: error.code });
+    console.error(error);
+    res.status(500).json({ error: error.message });
+};
+
+// Сегодня в формате YYYY-MM-DD
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+// Полных лет на дату onDate (обе даты в формате YYYY-MM-DD)
+const calcAge = (birthDate, onDate = todayISO()) => {
+    if (!birthDate) return null;
+    const [by, bm, bd] = birthDate.split('-').map(Number);
+    const [y, m, d] = onDate.split('-').map(Number);
+    let age = y - by;
+    if (m < bm || (m === bm && d < bd)) age--;
+    return age;
+};
+
+// Текст ограничения по возрасту в числа: "от 14 лет", "до 35", "14-18", "18+" -> { min, max }
+const parseAgeLimit = (text) => {
+    if (!text) return { min: null, max: null };
+    const s = String(text).toLowerCase();
+    const range = s.match(/(\d+)\s*[-–—]\s*(\d+)/);
+    if (range) return { min: Number(range[1]), max: Number(range[2]) };
+    const from = s.match(/(?:от|с)\s*(\d+)|(\d+)\s*\+/);
+    const to = s.match(/до\s*(\d+)/);
+    return {
+        min: from ? Number(from[1] || from[2]) : null,
+        max: to ? Number(to[1]) : null
+    };
+};
+
+// Данные участника, нужные для проверок и выбора категории
+const participantFacts = (participant, onDate) => ({
+    gender: participant.Пол || null,
+    // Возраст на дату соревнования; если даты рождения нет — берем указанный вручную
+    age: participant.Дата_рождения ? calcAge(participant.Дата_рождения, onDate) : (participant.Возраст ?? null),
+    weight: participant.Вес ?? null,
+    disability: participant.Группа_инвалидности || null
+});
+
+// Значение в диапазоне [from, to]; пустая граница — без ограничения
+const inRange = (value, from, to) => {
+    if (from == null && to == null) return true;
+    if (value == null) return false;
+    return (from == null || value >= from) && (to == null || value <= to);
+};
+
+const fitsCategory = (category, facts) => {
+    if (category.Пол && category.Пол !== facts.gender) return false;
+    if (!inRange(facts.age, category.Возраст_от, category.Возраст_до)) return false;
+    if (!inRange(facts.weight, category.Вес_от, category.Вес_до)) return false;
+    if (category.Группа_инвалидности) {
+        if (!facts.disability) return false;
+        if (category.Группа_инвалидности !== 'Любая' && category.Группа_инвалидности !== facts.disability) return false;
+    }
+    return true;
+};
+
+// Сколько условий задано у категории: чем больше, тем она точнее
+const categorySpecificity = (c) =>
+    [c.Пол, c.Возраст_от, c.Возраст_до, c.Вес_от, c.Вес_до, c.Группа_инвалидности].filter(v => v != null).length;
+
+// Выбирает категорию: для участников с инвалидностью — сначала инклюзивные, затем самые точные
+const pickCategory = (categories, facts) => {
+    const inclusive = (c) => (facts.disability && c.Группа_инвалидности ? 1 : 0);
+    return categories
+        .filter(c => fitsCategory(c, facts))
+        .sort((a, b) =>
+            inclusive(b) - inclusive(a)
+            || categorySpecificity(b) - categorySpecificity(a)
+            || a.id_Категории - b.id_Категории)[0] || null;
+};
+
+// Каких данных профиля не хватает для проверок этого соревнования
+const missingProfileFields = (competition, categories, facts) => {
+    const { min, max } = parseAgeLimit(competition.Ограничение_по_возрасту);
+    const needsAge = min != null || max != null || categories.some(c => c.Возраст_от != null || c.Возраст_до != null);
+    const needsGender = categories.some(c => c.Пол);
+    const needsWeight = categories.some(c => c.Вес_от != null || c.Вес_до != null);
+
+    const missing = [];
+    if (needsAge && facts.age == null) missing.push('дату рождения');
+    if (needsGender && !facts.gender) missing.push('пол');
+    if (needsWeight && facts.weight == null) missing.push('вес');
+    return missing;
+};
+
+// Можно ли сейчас подать заявку (null — можно)
+const getRegistrationError = (competition, registeredCount) => {
+    if (competition.Статус !== 'Регистрация') return 'Прием заявок на это соревнование закрыт';
+    if (competition.Крайний_срок_записи && competition.Крайний_срок_записи < todayISO()) return 'Прием заявок закончился';
+    const max = competition.Максимальное_количество_участников;
+    if (max && registeredCount >= max) return 'Свободных мест нет';
+    return null;
+};
+
+// ID команд, которыми управляет пользователь: тренер — своими, участник — где он капитан
+const getManagedTeamIds = async (user) => {
+    let where = null;
+    if (user.Роль === 'Тренер') {
+        const trainer = await Тренер.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+        if (trainer) where = { id_Тренера: trainer.id_Тренера };
+    } else if (user.Роль === 'Участник') {
+        const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+        if (participant) where = { id_Капитана: participant.id_Участника };
+    }
+    if (!where) return [];
+    const teams = await Команда.findAll({ where, attributes: ['id_Команды'] });
+    return teams.map(t => t.id_Команды);
+};
+
+// Количество действующих игроков в командах: { id_Команды: число }
+const countTeamMembers = async (teamIds) => {
+    if (!teamIds.length) return {};
+    const rows = await Состоит_в_команде.findAll({
+        attributes: ['id_Команды', [sequelize.literal('COUNT(*)'), 'cnt']],
+        where: { id_Команды: teamIds, Дата_ухода: null },
+        group: ['id_Команды'],
+        raw: true
+    });
+    return Object.fromEntries(rows.map(r => [r.id_Команды, Number(r.cnt)]));
+};
+
+// Перевод формы категории в поля модели с проверкой
+const toCategoryFields = (body) => {
+    const toIntOrNull = (v) => (v === '' || v == null ? null : Number(v));
+    const fields = {
+        Название: String(body.name || '').trim(),
+        Пол: body.gender || null,
+        Возраст_от: toIntOrNull(body.ageFrom),
+        Возраст_до: toIntOrNull(body.ageTo),
+        Вес_от: toIntOrNull(body.weightFrom),
+        Вес_до: toIntOrNull(body.weightTo),
+        Группа_инвалидности: body.disability || null
+    };
+
+    if (!fields.Название) throw httpError(400, 'Укажите название категории');
+    for (const key of ['Возраст_от', 'Возраст_до', 'Вес_от', 'Вес_до']) {
+        const v = fields[key];
+        if (v != null && (!Number.isInteger(v) || v < 0)) throw httpError(400, 'Возраст и вес должны быть целыми неотрицательными числами');
+    }
+    if (fields.Возраст_от != null && fields.Возраст_до != null && fields.Возраст_от > fields.Возраст_до) {
+        throw httpError(400, 'Возраст "от" больше возраста "до"');
+    }
+    if (fields.Вес_от != null && fields.Вес_до != null && fields.Вес_от > fields.Вес_до) {
+        throw httpError(400, 'Вес "от" больше веса "до"');
+    }
+    return fields;
+};
+
+
 // =====================================================================
 // ЗАЩИТА ГРУПП МАРШРУТОВ (должна стоять ДО объявления самих маршрутов)
 // =====================================================================
@@ -521,7 +681,7 @@ router.get('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
             include: [
                 {
                     model: Участник,
-                    attributes: ['Возраст', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол'],
+                    attributes: ['Возраст', 'Дата_рождения', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол', 'Группа_инвалидности'],
                     include: [{
                         model: Команда,
                         as: 'Команды',
@@ -824,6 +984,210 @@ router.delete('/admin/tournaments/:id', async (req, res) => {
 });
 
 
+// =====================================================================
+// 7.1. АДМИН: ЗАЯВКИ И КАТЕГОРИИ СОРЕВНОВАНИЯ
+// =====================================================================
+
+router.get('/admin/tournaments/:id/applications', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Заявки и категории соревнования'
+    try {
+        const competition = await Соревнование.findByPk(req.params.id);
+        if (!competition) return res.status(404).json({ error: 'Соревнование не найдено' });
+        const where = { id_Соревнования: competition.id_Соревнования };
+        const onDate = competition.Дата_проведения || todayISO();
+
+        const [categories, participantApps, teamApps] = await Promise.all([
+            Категория.findAll({ where, order: [['id_Категории', 'ASC']] }),
+            Участник_в_соревновании.findAll({
+                where,
+                include: [{
+                    model: Участник,
+                    include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя', 'Отчество', 'Email'] }]
+                }],
+                order: [['Дата_заявки', 'ASC']]
+            }),
+            Команда_в_соревновании.findAll({
+                where,
+                include: [{
+                    model: Команда,
+                    attributes: ['id_Команды', 'Название'],
+                    include: [{ model: Тренер, include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }] }]
+                }],
+                order: [['Дата_заявки', 'ASC']]
+            })
+        ]);
+
+        const membersCount = await countTeamMembers(teamApps.map(a => a.id_Команды));
+
+        res.json({
+            tournament: {
+                id: competition.id_Соревнования,
+                title: competition.Название,
+                format: competition.Формат_участия,
+                status: competition.Статус,
+                maxParticipants: competition.Максимальное_количество_участников,
+                ageLimit: competition.Ограничение_по_возрасту
+            },
+            categories,
+            participants: participantApps.map(a => {
+                const p = a.Участник;
+                const facts = p ? participantFacts(p, onDate) : {};
+                return {
+                    id: a.id_Участника,
+                    name: p?.Пользователь ? `${p.Пользователь.Фамилия} ${p.Пользователь.Имя}` : 'Неизвестно',
+                    email: p?.Пользователь?.Email || '',
+                    age: facts.age ?? null,
+                    gender: facts.gender,
+                    weight: facts.weight,
+                    disability: facts.disability,
+                    rank: p?.Спортивный_разряд || null,
+                    categoryId: a.id_Категории,
+                    status: a.Статус_заявки,
+                    appliedAt: a.Дата_заявки
+                };
+            }),
+            teams: teamApps.map(a => ({
+                id: a.id_Команды,
+                name: a.Команда?.Название || 'Неизвестно',
+                coach: a.Команда?.Тренер?.Пользователь
+                    ? `${a.Команда.Тренер.Пользователь.Фамилия} ${a.Команда.Тренер.Пользователь.Имя}`
+                    : null,
+                membersCount: membersCount[a.id_Команды] || 0,
+                status: a.Статус_заявки,
+                appliedAt: a.Дата_заявки
+            }))
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/tournaments/:id/applications/participants/:participantId', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить статус или категорию личной заявки'
+    try {
+        const application = await Участник_в_соревновании.findOne({
+            where: { id_Соревнования: req.params.id, id_Участника: req.params.participantId }
+        });
+        if (!application) return res.status(404).json({ error: 'Заявка не найдена' });
+
+        const { status, categoryId } = req.body;
+        const updates = {};
+
+        if (status !== undefined) {
+            if (!APPLICATION_STATUSES.includes(status)) return res.status(400).json({ error: 'Недопустимый статус заявки' });
+            updates.Статус_заявки = status;
+        }
+        if (categoryId !== undefined) {
+            if (categoryId === null || categoryId === '') {
+                updates.id_Категории = null;
+            } else {
+                // Категория должна принадлежать этому же соревнованию
+                const category = await Категория.findOne({
+                    where: { id_Категории: categoryId, id_Соревнования: req.params.id }
+                });
+                if (!category) return res.status(400).json({ error: 'Категория не найдена в этом соревновании' });
+                updates.id_Категории = category.id_Категории;
+            }
+        }
+
+        await application.update(updates);
+        res.json({ message: 'Заявка обновлена' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/tournaments/:id/applications/teams/:teamId', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить статус заявки команды'
+    try {
+        const { status } = req.body;
+        if (!APPLICATION_STATUSES.includes(status)) return res.status(400).json({ error: 'Недопустимый статус заявки' });
+
+        const application = await Команда_в_соревновании.findOne({
+            where: { id_Соревнования: req.params.id, id_Команды: req.params.teamId }
+        });
+        if (!application) return res.status(404).json({ error: 'Заявка не найдена' });
+
+        await application.update({ Статус_заявки: status });
+        res.json({ message: 'Заявка обновлена' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/admin/tournaments/:id/categories', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Добавить категорию зачета'
+    try {
+        const competition = await Соревнование.findByPk(req.params.id);
+        if (!competition) return res.status(404).json({ error: 'Соревнование не найдено' });
+
+        const category = await Категория.create({
+            ...toCategoryFields(req.body),
+            id_Соревнования: competition.id_Соревнования
+        });
+        res.status(201).json({ message: 'Категория добавлена', category });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/categories/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить категорию зачета'
+    try {
+        // Заявки этой категории не удаляются: у них станет id_Категории = NULL (ON DELETE SET NULL)
+        const deleted = await Категория.destroy({ where: { id_Категории: req.params.id } });
+        if (!deleted) return res.status(404).json({ error: 'Категория не найдена' });
+        res.json({ message: 'Категория удалена' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/admin/tournaments/:id/categories/reassign', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Распределить заявки без категории'
+    //  #swagger.description = 'Категории, выбранные вручную, не меняются.'
+    try {
+        const competition = await Соревнование.findByPk(req.params.id);
+        if (!competition) return res.status(404).json({ error: 'Соревнование не найдено' });
+
+        const categories = await Категория.findAll({ where: { id_Соревнования: competition.id_Соревнования } });
+        const applications = await Участник_в_соревновании.findAll({
+            where: {
+                id_Соревнования: competition.id_Соревнования,
+                id_Категории: null,
+                Статус_заявки: { [Op.ne]: 'Отклонена' }
+            },
+            include: [Участник]
+        });
+
+        const onDate = competition.Дата_проведения || todayISO();
+        let assigned = 0;
+        let unmatched = 0;
+        for (const application of applications) {
+            const category = application.Участник
+                ? pickCategory(categories, participantFacts(application.Участник, onDate))
+                : null;
+            if (category) {
+                await application.update({ id_Категории: category.id_Категории });
+                assigned++;
+            } else {
+                unmatched++;
+            }
+        }
+
+        res.json({ message: `Распределено: ${assigned}. Не подошли ни под одну категорию: ${unmatched}`, assigned, unmatched });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
 
 // =====================================================================
 // 8. АДМИН: СПИСКИ ПОЛЬЗОВАТЕЛЕЙ, СУДЕЙ, КОМАНД
@@ -879,8 +1243,12 @@ router.get('/teams', async (req, res) => {
 // =====================================================================
 
 router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
-        try {
-        const { firstName, lastName, age, height, weight, rank, gender, teamId } = req.body;
+    try {
+        const { firstName, lastName, age, height, weight, rank, gender, teamId, birthDate, disability } = req.body;
+
+        if (birthDate && birthDate > todayISO()) {
+            return res.status(400).json({ error: 'Дата рождения не может быть в будущем' });
+        }
         
         const user = await Пользователь.findByPk(req.params.userId);
         if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
@@ -894,13 +1262,24 @@ router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
         // 2. Обновляем данные участника
         const participant = await Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
         if (participant) {
-            await participant.update({
-                Возраст: age ? parseInt(age) : participant.Возраст,
+            const updates = {
                 Рост: height ? parseInt(height) : participant.Рост,
                 Вес: weight ? parseInt(weight) : participant.Вес,
                 Спортивный_разряд: rank || participant.Спортивный_разряд,
                 Пол: gender || participant.Пол
-            });
+            };
+            // Возраст считаем от даты рождения — так он не устаревает
+            if (birthDate !== undefined) {
+                updates.Дата_рождения = birthDate || null;
+                updates.Возраст = birthDate ? calcAge(birthDate) : null;
+            } else if (age) {
+                updates.Возраст = parseInt(age);
+            }
+            if (disability !== undefined) {
+                updates.Группа_инвалидности = disability || null;
+            }
+            await participant.update(updates);
+
 
             // 3. ОБНОВЛЯЕМ КОМАНДУ (через связующую таблицу)
             if (teamId !== undefined) {
@@ -943,58 +1322,277 @@ router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
 
 
 // =====================================================================
-// 11. ЗАПИСЬ НА СОРЕВНОВАНИЕ
+// 11. ПРИЕМ ЗАЯВОК НА СОРЕВНОВАНИЯ
 // =====================================================================
+
+router.get('/tournaments/:id/categories', async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Категории зачета соревнования'
+    try {
+        const categories = await Категория.findAll({
+            where: { id_Соревнования: req.params.id },
+            order: [['id_Категории', 'ASC']]
+        });
+        res.json(categories);
+    } catch (error) {
+        sendError(res, error);
+    }
+});
 
 router.post('/tournaments/:id/register', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Tournaments']
-    //  #swagger.summary = 'Записаться на соревнование'
-    //  #swagger.description = 'Добавляет текущего пользователя (участника) в список участников соревнования.'
+    //  #swagger.summary = 'Личная заявка на соревнование'
+    //  #swagger.description = 'Проверяет условия и автоматически определяет категорию участника.'
     try {
-        const { id } = req.params; // ID соревнования
-        const userId = req.user.id_Пользователя; // Берем из сессии, а НЕ из тела запроса
-
-        // 1. Проверяем, существует ли такой турнир
-        const tournament = await Соревнование.findByPk(id);
-        if (!tournament) {
-            return res.status(404).json({ error: 'Соревнование не найдено' });
+        if (req.user.Роль !== 'Участник') {
+            return res.status(403).json({ error: 'Личную заявку может подать только участник' });
         }
-
-        // 2. Находим Участника, привязанного к этому пользователю
-        // (В нашей БД участник и пользователь - разные таблицы)
-        const participant = await Участник.findOne({ where: { id_Пользователя: userId } });
+        const participant = await Участник.findOne({ where: { id_Пользователя: req.user.id_Пользователя } });
         if (!participant) {
-            return res.status(400).json({ error: 'Вы не зарегистрированы как Участник. Обратитесь к администратору.' });
+            return res.status(400).json({ error: 'Профиль участника не найден. Обратитесь к администратору.' });
         }
 
-        // ... далее без изменений (проверка повторной записи и create)
-
-
-        // 4. Проверяем, не записан ли уже этот участник на турнир
-        const existingRegistration = await Участник_в_соревновании.findOne({
-            where: { 
-                id_Участника: participant.id_Участника,
-                id_Соревнования: id 
+        const category = await sequelize.transaction(async (t) => {
+            // Блокируем строку соревнования: параллельные заявки ждут, лимит мест не будет превышен
+            const competition = await Соревнование.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+            if (!competition) throw httpError(404, 'Соревнование не найдено');
+            if (competition.Формат_участия === 'Командный') {
+                throw httpError(400, 'Это командное соревнование: заявку подает тренер или капитан команды');
             }
+
+            const existing = await Участник_в_соревновании.findOne({
+                where: { id_Участника: participant.id_Участника, id_Соревнования: competition.id_Соревнования },
+                transaction: t
+            });
+            if (existing) {
+                throw httpError(409, existing.Статус_заявки === 'Отклонена'
+                    ? 'Ваша заявка была отклонена. Обратитесь к организатору.'
+                    : 'Вы уже подали заявку на это соревнование');
+            }
+
+            const registeredCount = await Участник_в_соревновании.count({
+                where: { id_Соревнования: competition.id_Соревнования, Статус_заявки: { [Op.ne]: 'Отклонена' } },
+                transaction: t
+            });
+            const closedReason = getRegistrationError(competition, registeredCount);
+            if (closedReason) throw httpError(400, closedReason);
+
+            const categories = await Категория.findAll({ where: { id_Соревнования: competition.id_Соревнования }, transaction: t });
+            // Возраст считаем на дату соревнования
+            const facts = participantFacts(participant, competition.Дата_проведения || todayISO());
+
+            const missing = missingProfileFields(competition, categories, facts);
+            if (missing.length) {
+                throw httpError(400, `Для участия заполните в профиле: ${missing.join(', ')}`, 'PROFILE_INCOMPLETE');
+            }
+
+            const { min, max } = parseAgeLimit(competition.Ограничение_по_возрасту);
+            if (min != null && facts.age < min) throw httpError(400, `Минимальный возраст участника — ${min} лет`);
+            if (max != null && facts.age > max) throw httpError(400, `Максимальный возраст участника — ${max} лет`);
+
+            let chosen = null;
+            if (categories.length) {
+                chosen = pickCategory(categories, facts);
+                if (!chosen) throw httpError(400, 'Вы не подходите ни под одну категорию зачета этого соревнования');
+            }
+
+            await Участник_в_соревновании.create({
+                id_Участника: participant.id_Участника,
+                id_Соревнования: competition.id_Соревнования,
+                id_Категории: chosen ? chosen.id_Категории : null,
+                Статус_заявки: 'Подана'
+            }, { transaction: t });
+
+            return chosen;
         });
 
-        if (existingRegistration) {
-            return res.status(400).json({ error: 'Вы уже записаны на это соревнование' });
-        }
-
-        // 5. Записываем!
-        await Участник_в_соревновании.create({
-            id_Участника: participant.id_Участника,
-            id_Соревнования: id
+        res.status(201).json({
+            message: category
+                ? `Заявка подана. Ваша категория: ${category.Название}`
+                : 'Заявка подана',
+            category: category ? category.Название : null
         });
-
-        res.status(201).json({ message: 'Вы успешно записаны на соревнование!' });
-
     } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
+
+router.delete('/tournaments/:id/register', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Отозвать личную заявку'
+    try {
+        const participant = await Участник.findOne({ where: { id_Пользователя: req.user.id_Пользователя } });
+        if (!participant) return res.status(404).json({ error: 'Заявка не найдена' });
+
+        const application = await Участник_в_соревновании.findOne({
+            where: { id_Участника: participant.id_Участника, id_Соревнования: req.params.id }
+        });
+        if (!application) return res.status(404).json({ error: 'Заявка не найдена' });
+
+        const competition = await Соревнование.findByPk(req.params.id);
+        if (competition && competition.Статус !== 'Регистрация') {
+            return res.status(400).json({ error: 'Отозвать заявку можно только до начала соревнования' });
+        }
+
+        await application.destroy();
+        res.json({ message: 'Заявка отозвана' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/tournaments/:id/register-team', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Заявка команды на соревнование'
+    //  #swagger.description = 'Подает тренер команды или ее капитан.'
+    try {
+        const teamId = Number(req.body.teamId);
+        const managedIds = await getManagedTeamIds(req.user);
+        if (!teamId || !managedIds.includes(teamId)) {
+            return res.status(403).json({ error: 'Подать заявку может только тренер или капитан этой команды' });
+        }
+
+        await sequelize.transaction(async (t) => {
+            const competition = await Соревнование.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+            if (!competition) throw httpError(404, 'Соревнование не найдено');
+            if (competition.Формат_участия !== 'Командный') {
+                throw httpError(400, 'Это индивидуальное соревнование: участники подают заявки сами');
+            }
+
+            const team = await Команда.findByPk(teamId, { transaction: t });
+            if (!team) throw httpError(404, 'Команда не найдена');
+            if (team.id_Вида_Спорта && competition.id_Вида_Спорта && team.id_Вида_Спорта !== competition.id_Вида_Спорта) {
+                throw httpError(400, 'Вид спорта команды не совпадает с видом спорта соревнования');
+            }
+
+            const existing = await Команда_в_соревновании.findOne({
+                where: { id_Команды: teamId, id_Соревнования: competition.id_Соревнования },
+                transaction: t
+            });
+            if (existing) {
+                throw httpError(409, existing.Статус_заявки === 'Отклонена'
+                    ? 'Заявка команды была отклонена. Обратитесь к организатору.'
+                    : 'Команда уже подала заявку на это соревнование');
+            }
+
+            const registeredCount = await Команда_в_соревновании.count({
+                where: { id_Соревнования: competition.id_Соревнования, Статус_заявки: { [Op.ne]: 'Отклонена' } },
+                transaction: t
+            });
+            const closedReason = getRegistrationError(competition, registeredCount);
+            if (closedReason) throw httpError(400, closedReason);
+
+            await Команда_в_соревновании.create({
+                id_Команды: teamId,
+                id_Соревнования: competition.id_Соревнования,
+                Статус_заявки: 'Подана'
+            }, { transaction: t });
+        });
+
+        res.status(201).json({ message: 'Заявка команды подана' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/tournaments/:id/register-team/:teamId', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Отозвать заявку команды'
+    try {
+        const teamId = Number(req.params.teamId);
+        const managedIds = await getManagedTeamIds(req.user);
+        if (!managedIds.includes(teamId)) {
+            return res.status(403).json({ error: 'Отозвать заявку может только тренер или капитан этой команды' });
+        }
+
+        const application = await Команда_в_соревновании.findOne({
+            where: { id_Команды: teamId, id_Соревнования: req.params.id }
+        });
+        if (!application) return res.status(404).json({ error: 'Заявка не найдена' });
+
+        const competition = await Соревнование.findByPk(req.params.id);
+        if (competition && competition.Статус !== 'Регистрация') {
+            return res.status(400).json({ error: 'Отозвать заявку можно только до начала соревнования' });
+        }
+
+        await application.destroy();
+        res.json({ message: 'Заявка команды отозвана' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/me/applications', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Tournaments']
+    //  #swagger.summary = 'Мои заявки (личные и моих команд)'
+    try {
+        const competitionInclude = {
+            model: Соревнование,
+            attributes: ['id_Соревнования', 'Название', 'Дата_проведения', 'Статус', 'Адрес', 'Место_проведения'],
+            include: [{ model: Вид_спорта, attributes: ['Название_вида'] }]
+        };
+        const toItem = (a) => ({
+            tournamentId: a.id_Соревнования,
+            title: a.Соревнование?.Название,
+            date: a.Соревнование?.Дата_проведения,
+            tournamentStatus: a.Соревнование?.Статус,
+            sport: a.Соревнование?.Вид_спорта?.Название_вида || null,
+            location: a.Соревнование?.Адрес || a.Соревнование?.Место_проведения || null,
+            status: a.Статус_заявки,
+            appliedAt: a.Дата_заявки
+        });
+
+        const result = { participant: [], teams: [] };
+
+        const participant = await Участник.findOne({ where: { id_Пользователя: req.user.id_Пользователя } });
+        if (participant) {
+            const apps = await Участник_в_соревновании.findAll({
+                where: { id_Участника: participant.id_Участника },
+                include: [competitionInclude, { model: Категория, attributes: ['Название'] }],
+                order: [[Соревнование, 'Дата_проведения', 'DESC']]
+            });
+            result.participant = apps.map(a => ({ ...toItem(a), categoryName: a.Категория?.Название || null }));
+        }
+
+        const teamIds = await getManagedTeamIds(req.user);
+        if (teamIds.length) {
+            const apps = await Команда_в_соревновании.findAll({
+                where: { id_Команды: teamIds },
+                include: [competitionInclude, { model: Команда, attributes: ['Название'] }],
+                order: [[Соревнование, 'Дата_проведения', 'DESC']]
+            });
+            result.teams = apps.map(a => ({ ...toItem(a), teamId: a.id_Команды, teamName: a.Команда?.Название }));
+        }
+
+        res.json(result);
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/me/teams', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Команды, которыми я управляю (тренер или капитан)'
+    try {
+        const teamIds = await getManagedTeamIds(req.user);
+        if (!teamIds.length) return res.json([]);
+
+        const teams = await Команда.findAll({
+            where: { id_Команды: teamIds },
+            include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
+            order: [['Название', 'ASC']]
+        });
+        res.json(teams.map(t => ({
+            id: t.id_Команды,
+            name: t.Название,
+            sportId: t.id_Вида_Спорта,
+            sport: t.Вид_спорта?.Название_вида || null
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
 
 router.get('/user/:userId/role-info', requireSelfOrAdmin, async (req, res) => {
         try {

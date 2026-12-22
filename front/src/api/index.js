@@ -251,6 +251,102 @@ export const registerForTournament = async (tournamentId) => {
   });
 };
 
+// =====================================================================
+// 7. ПРИЕМ ЗАЯВОК
+// =====================================================================
+
+/**
+ * Категории зачета соревнования
+ * @param {number|string} tournamentId - ID соревнования
+ */
+export const getCategories = async (tournamentId) => {
+  return apiRequest(`/tournaments/${tournamentId}/categories`, { method: 'GET' });
+};
+
+/**
+ * Отозвать личную заявку
+ * @param {number|string} tournamentId - ID соревнования
+ */
+export const withdrawFromTournament = async (tournamentId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register`, { method: 'DELETE' });
+};
+
+/**
+ * Заявка команды (подает тренер или капитан)
+ * @param {number|string} tournamentId - ID соревнования
+ * @param {number} teamId - ID команды
+ */
+export const registerTeamForTournament = async (tournamentId, teamId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register-team`, {
+    method: 'POST',
+    body: JSON.stringify({ teamId }),
+  });
+};
+
+/**
+ * Отозвать заявку команды
+ * @param {number|string} tournamentId - ID соревнования
+ * @param {number} teamId - ID команды
+ */
+export const withdrawTeamFromTournament = async (tournamentId, teamId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register-team/${teamId}`, { method: 'DELETE' });
+};
+
+/**
+ * Мои заявки: { participant: [...], teams: [...] }
+ */
+export const getMyApplications = async () => {
+  return apiRequest('/me/applications', { method: 'GET' });
+};
+
+/**
+ * Команды, которыми управляет текущий пользователь (тренер или капитан)
+ */
+export const getMyTeams = async () => {
+  return apiRequest('/me/teams', { method: 'GET' });
+};
+
+// --- ЗАЯВКИ И КАТЕГОРИИ (АДМИН) ---
+
+export const getTournamentApplications = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications`, { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { status?: 'Подана'|'Одобрена'|'Отклонена', categoryId?: number|null }
+ */
+export const updateParticipantApplication = async (tournamentId, participantId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications/participants/${participantId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+export const updateTeamApplication = async (tournamentId, teamId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications/teams/${teamId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+/**
+ * @param {Object} data - { name, gender, ageFrom, ageTo, weightFrom, weightTo, disability }
+ */
+export const createCategory = async (tournamentId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/categories`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+};
+
+export const deleteCategory = async (categoryId) => {
+  return apiRequest(`/admin/categories/${categoryId}`, { method: 'DELETE' });
+};
+
+export const reassignCategories = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/categories/reassign`, { method: 'POST' });
+};
+
 
 export const getMe = async () => {
   return apiRequest('/me', { method: 'GET' });

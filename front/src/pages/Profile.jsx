@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import EventCard from '../components/EventCard';
-import { getProfile, updateProfile, getEvents, getMe, logoutUser, getAllTeams } from '../api';
 import { useToast } from '../context/ToastContext';
 import ChangePassword from '../components/ChangePassword';
+import { getProfile, updateProfile, getMe, logoutUser, getAllTeams, getMyApplications, withdrawFromTournament, withdrawTeamFromTournament } from '../api';
+import MyApplications from '../components/MyApplications';
+import { calcAge } from '../utils/eventUtils';
+
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -14,7 +16,7 @@ export default function Profile() {
 
   // 1. Основные данные профиля
   const [profileData, setProfileData] = useState({
-    firstName: '', lastName: '', role: '', age: '', rank: '', gender: '', height: '', weight: '', 
+    firstName: '', lastName: '', role: '', age: '', birthDate: '', disability: '', rank: '', gender: '', height: '', weight: '',  
     team: '', teamId: null, avatar: '' 
   });
 
@@ -25,17 +27,8 @@ export default function Profile() {
   const [teamInput, setTeamInput] = useState('');
   const [showTeamSuggestions, setShowTeamSuggestions] = useState(false);
 
-  const [myTournaments, setMyTournaments] = useState([]);
-  const [myStats, setMyStats] = useState([
-    { label: "Игр сыграно", value: 0 },
-    { label: "Голов", value: 0 },
-    { label: "Побед", value: 0 },
-    { label: "Наград", value: 0 },
-  ]);
-
-  // Список команд для автодополнения (в будущем можно загружать с бэкенда)
-
-
+  const [myApplications, setMyApplications] = useState({ participant: [], teams: [] });
+  const [userId, setUserId] = useState(null); // ID получаем один раз при загрузке
   // ЗАГРУЗКА ДАННЫХ ПРИ ОТКРЫТИИ СТРАНИЦЫ
   useEffect(() => {
     
@@ -43,6 +36,7 @@ export default function Profile() {
       try {
         const currentUser = await getMe();
         const userId = currentUser.id_Пользователя;
+        setUserId(userId);
         const data = await getProfile(userId);
         
         // Берем первую команду из массива (если есть)
@@ -53,6 +47,8 @@ export default function Profile() {
           lastName: data.Фамилия || '',
           role: data.Роль || '',
           age: data.Участник?.Возраст || '',
+          birthDate: data.Участник?.Дата_рождения || '',
+          disability: data.Участник?.Группа_инвалидности || '',
           rank: data.Участник?.Спортивный_разряд || '',
           gender: data.Участник?.Пол || '',
           height: data.Участник?.Рост || '',
@@ -70,24 +66,7 @@ export default function Profile() {
         setAvailableTeams(teams.map(t => ({ id: t.id_Команды, name: t.Название })));
 
         // Загружаем турниры
-        const events = await getEvents();
-        const formattedEvents = events.slice(0, 3).map(e => ({
-          id: e.id_Соревнования, 
-          title: e.Название, 
-          startDate: e.Дата_проведения, 
-          status: 'Скоро', 
-          sport: 'Спорт', 
-          location: e.Адрес || 'Не указано'
-        }));
-        setMyTournaments(formattedEvents);
-
-        // Статистика (демо)
-        setMyStats([
-          { label: "Игр сыграно", value: 12 }, 
-          { label: "Голов", value: 7 }, 
-          { label: "Побед", value: 8 }, 
-          { label: "Наград", value: 3 },
-        ]);
+        setMyApplications(await getMyApplications());
 
       } catch (err) {
         console.error('Ошибка загрузки профиля:', err);
@@ -118,6 +97,21 @@ export default function Profile() {
   }
   };
 
+  const handleWithdraw = async (application) => {
+    if (!window.confirm(`Отозвать заявку на «${application.title}»?`)) return;
+    try {
+      if (application.teamId) {
+        await withdrawTeamFromTournament(application.tournamentId, application.teamId);
+      } else {
+        await withdrawFromTournament(application.tournamentId);
+      }
+      setMyApplications(await getMyApplications());
+      showToast('Заявка отозвана', 'success');
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, 'error');
+    }
+  };
+
   const handleDraftChange = (e) => {
     const { name, value } = e.target;
     setDraftData(prev => ({ ...prev, [name]: value }));
@@ -140,7 +134,7 @@ export default function Profile() {
     setShowTeamSuggestions(false);
   };
 
-  // СОХРАНЕНИЕ НАСТРОЕК
+   // СОХРАНЕНИЕ НАСТРОЕК
   const handleSaveSettings = async (e) => {
     e.preventDefault();
 
@@ -157,27 +151,37 @@ export default function Profile() {
       teamId: teamExists ? teamExists.id : null
     };
 
+    // Команду и дату рождения отправляем, только если они изменились:
+    // иначе бэкенд пересоздаст членство в команде (сбросит роль) или сотрет возраст
+    const teamChanged = updatedProfile.teamId !== profileData.teamId;
+    const birthDateChanged = (updatedProfile.birthDate || '') !== (profileData.birthDate || '');
+
     try {
-      // Отправляем teamId вместо строки team
-      const currentUser = await getMe();
-      await updateProfile(currentUser.id_Пользователя, {
+      await updateProfile(userId, {
         firstName: updatedProfile.firstName,
         lastName: updatedProfile.lastName,
-        age: updatedProfile.age,
+        birthDate: birthDateChanged ? updatedProfile.birthDate : undefined,
+        disability: updatedProfile.disability,
         height: updatedProfile.height,
         weight: updatedProfile.weight,
         rank: updatedProfile.rank,
         gender: updatedProfile.gender,
-        teamId: updatedProfile.teamId // <--- Отправляем ID команды
+        teamId: teamChanged ? updatedProfile.teamId : undefined // <--- Отправляем ID команды только при смене
       });
 
-      setProfileData(updatedProfile);
+      setProfileData({
+        ...updatedProfile,
+        // Без даты рождения оставляем возраст, указанный ранее
+        age: updatedProfile.birthDate ? calcAge(updatedProfile.birthDate) : profileData.age
+      });
       showToast('Данные профиля успешно сохранены!', 'success');
       setActiveTab('profile'); 
     } catch (err) {      
       showToast('Ошибка при сохранении: ' + err.message, 'error');
     }
   };
+
+
 
   const handleCancelSettings = () => {
     setDraftData({ ...profileData });
@@ -204,6 +208,15 @@ export default function Profile() {
     return 'bg-gray-100 text-gray-600';
   };
 
+  // Статистика считается из заявок. Голы и победы появятся на этапе 5 (зачет)
+  const allApplications = [...myApplications.participant, ...myApplications.teams];
+  const myStats = [
+    { label: 'Заявок подано', value: allApplications.length },
+    { label: 'Одобрено', value: allApplications.filter(a => a.status === 'Одобрена').length },
+    { label: 'Турниров завершено', value: allApplications.filter(a => a.status === 'Одобрена' && a.tournamentStatus === 'Завершен').length },
+    { label: 'Наград', value: 0 },
+  ];
+
   const fullName = `${profileData.firstName} ${profileData.lastName}`.trim();
   const initials = `${profileData.firstName?.[0] || ''}${profileData.lastName?.[0] || ''}`.toUpperCase();
 
@@ -227,7 +240,7 @@ export default function Profile() {
               <div className="flex items-center justify-center w-7 h-7 bg-blue-600 rounded-md">
                 <span className="text-sm font-bold text-white">A</span>
               </div>
-              <span className="text-lg font-bold text-gray-900">Компорт</span>
+              <span className="text-lg font-bold text-gray-900">Комспорт</span>
             </Link>
           </div>
 
@@ -330,6 +343,12 @@ export default function Profile() {
                           {profileData.rank || <span className="text-gray-400 font-normal">Не указан</span>}
                         </p>
                       </div>
+                      {profileData.disability && (
+                        <div>
+                          <p className="text-gray-500 mb-1">Инвалидность</p>
+                          <p className="font-medium text-gray-900">{profileData.disability}</p>
+                        </div>
+                      )}
                       <div className="col-span-2">
                         <p className="text-gray-500 mb-1">Команда</p>
                         <p className="font-medium text-gray-900">
@@ -352,19 +371,7 @@ export default function Profile() {
                   <h2 className="text-lg font-semibold text-gray-900">Мои турниры</h2>
                   <button onClick={() => setActiveTab('tournaments')} className="text-sm font-medium text-blue-600 hover:underline">Все турниры</button>
                 </div>
-                {myTournaments.length === 0 ? (
-                  <div className="text-center py-6 bg-gray-50 rounded-lg border border-dashed border-gray-300">
-                    <p className="text-gray-500 text-sm">Вы пока не участвуете ни в одном турнире.</p>
-                  </div>
-                ) : (
-                  <div className="bg-gray-50 p-4 rounded-lg border border-gray-100 flex justify-between items-center">
-                     <div>
-                        <span className={`text-xs px-2 py-1 rounded-md font-medium ${getStatusColor(myTournaments[0].status)}`}>{myTournaments[0].status}</span>
-                        <h4 className="font-bold text-gray-900 mt-2">{myTournaments[0].title}</h4>
-                        <p className="text-sm text-gray-500">{myTournaments[0].sport} • {myTournaments[0].location}</p>
-                     </div>
-                  </div>
-                )}
+                <MyApplications applications={myApplications} limit={2} />
               </div>
 
               <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
@@ -382,24 +389,9 @@ export default function Profile() {
           )}
 
           {activeTab === 'tournaments' && (
-            <div>
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="text-lg font-semibold text-gray-900">Мои турниры</h2>
-              </div>
-              
-              {myTournaments.length === 0 ? (
-                <div className="text-center py-16 bg-white rounded-xl border border-gray-200 shadow-sm">
-                  <div className="text-4xl mb-4">🏆</div>
-                  <h3 className="text-lg font-medium text-gray-900 mb-2">Пока пусто</h3>
-                  <p className="text-gray-500 text-sm">На данный момент вы нигде не участвовали.</p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {myTournaments.map((tour) => (
-                    <EventCard key={tour.id} event={tour} isAdminView={false} />
-                  ))}
-                </div>
-              )}
+            <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+              <h2 className="text-lg font-semibold text-gray-900 mb-6">Мои заявки и турниры</h2>
+              <MyApplications applications={myApplications} onWithdraw={handleWithdraw} />
             </div>
           )}
 
@@ -455,9 +447,10 @@ export default function Profile() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Возраст</label>
-                    <input type="number" name="age" value={draftData.age} onChange={handleDraftChange} placeholder="Например, 24" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
+                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Дата рождения</label>
+                    <input type="date" name="birthDate" value={draftData.birthDate || ''} onChange={handleDraftChange} max={new Date().toISOString().slice(0, 10)} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
                   </div>
+
                   <div>
                     <label className="block mb-1.5 text-sm font-medium text-gray-700">Пол</label>
                     <select name="gender" value={draftData.gender || ''} onChange={handleDraftChange} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
@@ -484,6 +477,18 @@ export default function Profile() {
                   <label className="block mb-1.5 text-sm font-medium text-gray-700">Спортивный ранг</label>
                   <input type="text" name="rank" value={draftData.rank} onChange={handleDraftChange} placeholder="Например, КМС" className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"/>
                 </div>
+
+                <div>
+                  <label className="block mb-1.5 text-sm font-medium text-gray-700">Группа инвалидности</label>
+                  <select name="disability" value={draftData.disability || ''} onChange={handleDraftChange} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                    <option value="">Нет</option>
+                    <option value="I группа">I группа</option>
+                    <option value="II группа">II группа</option>
+                    <option value="III группа">III группа</option>
+                  </select>
+                  <p className="mt-1 text-xs text-gray-400">Нужна для участия в инклюзивных категориях. Видна только организаторам.</p>
+                </div>
+
                 
                 <div className="relative">
                   <label className="block mb-1.5 text-sm font-medium text-gray-700">Команда</label>

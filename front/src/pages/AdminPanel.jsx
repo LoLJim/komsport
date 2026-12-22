@@ -7,6 +7,7 @@ import { getMe, logoutUser, getEvents, createTournament,
   getSports, getCompetitionTypes, adminVerifyEmail } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
+import TournamentApplications from '../components/TournamentApplications';
 
 
 export default function AdminPanel() {
@@ -19,6 +20,7 @@ export default function AdminPanel() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [managingTournamentId, setManagingTournamentId] = useState(null); // открыт экран заявок турнира
   
   const [tournaments, setTournaments] = useState([]);
   const [usersList, setUsersList] = useState([]);
@@ -248,7 +250,7 @@ export default function AdminPanel() {
             </div>
             <nav className="space-y-1">
               {menuItems.map((item) => (
-                <button key={item.id} onClick={() => setActiveTab(item.id)} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'}`}>
+                <button key={item.id} onClick={() => { setActiveTab(item.id); setManagingTournamentId(null); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === item.id && !managingTournamentId ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'}`}>
                   <span>{item.icon}</span> {item.label}
                 </button>
               ))}
@@ -265,7 +267,13 @@ export default function AdminPanel() {
 
       <main className="flex-1 p-8">
         <div className="max-w-6xl mx-auto">
-          
+          {managingTournamentId ? (
+            <TournamentApplications
+              tournamentId={managingTournamentId}
+              onBack={() => setManagingTournamentId(null)}
+              onChanged={fetchAllData}
+            />
+          ) : (<>
           {activeTab === 'dashboard' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">Админ-панель</h1>
@@ -294,6 +302,7 @@ export default function AdminPanel() {
                             <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
                             <td className="py-4 text-sm text-gray-900"><td className="py-4 text-sm text-gray-900">{t.registered} / {t.maxParticipants || '∞'}</td></td>
                             <td className="py-4 text-right">
+                              <button onClick={() => setManagingTournamentId(t.id)} className="text-gray-500 hover:text-gray-800 mr-3" title="Заявки и категории">📋</button>
                               <button onClick={() => openEditModal(t)} className="text-blue-500 hover:text-blue-700 mr-3">✏️</button>
                               <button onClick={() => handleDeleteTournament(t.id)} className="text-red-500 hover:text-red-700">🗑️</button>
                             </td>
@@ -315,7 +324,7 @@ export default function AdminPanel() {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {tournaments.map((t) => (
-                  <EventCard key={t.id} event={t} isAdminView={true} onDelete={() => handleDeleteTournament(t.id)} onEdit={() => openEditModal(t)} />
+                  <EventCard key={t.id} event={t} isAdminView={true} onDelete={() => handleDeleteTournament(t.id)} onEdit={() => openEditModal(t)} onManage={() => setManagingTournamentId(t.id)} />
                 ))}
               </div>
             </div>
@@ -399,6 +408,9 @@ export default function AdminPanel() {
           )}
 
           {activeTab === 'settings' && <AccountSettings role="admin" onSave={(data) => setAdminName(data)} />}
+          </>
+          )
+          }
         </div>
       </main>
 

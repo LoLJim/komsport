@@ -69,6 +69,37 @@ export const getRegistrationClosedReason = (event) => {
   // Строки YYYY-MM-DD можно сравнивать напрямую
   if (event.deadline && event.deadline < todayISO()) return `Прием заявок закончился ${formatDate(event.deadline)}`;
   if (event.maxParticipants && event.registered >= event.maxParticipants) return 'Свободных мест нет';
-  if (event.isTeam) return 'Заявку на командное соревнование подает тренер команды';
   return null;
+};
+
+
+// Цвет бейджа статуса заявки
+export const getApplicationStatusColor = (status) => {
+  if (status === 'Одобрена') return 'bg-green-50 text-green-700';
+  if (status === 'Отклонена') return 'bg-red-50 text-red-600';
+  return 'bg-yellow-50 text-yellow-700'; // Подана
+};
+
+// Полных лет на сегодня по дате рождения YYYY-MM-DD
+export const calcAge = (birthDate) => {
+  if (!birthDate) return '';
+  const [by, bm, bd] = birthDate.split('-').map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - by;
+  if (now.getMonth() + 1 < bm || (now.getMonth() + 1 === bm && now.getDate() < bd)) age--;
+  return age;
+};
+
+// Краткое описание условий категории: "Ж, 18–35 лет, до 60 кг"
+export const describeCategory = (c) => {
+  const parts = [];
+  if (c.Пол) parts.push(c.Пол === 'Мужской' ? 'М' : 'Ж');
+  if (c.Возраст_от != null || c.Возраст_до != null) {
+    parts.push(c.Возраст_до != null ? `${c.Возраст_от ?? 0}–${c.Возраст_до} лет` : `${c.Возраст_от}+ лет`);
+  }
+  if (c.Вес_от != null || c.Вес_до != null) {
+    parts.push(c.Вес_до != null ? `${c.Вес_от ? `${c.Вес_от}–` : 'до '}${c.Вес_до} кг` : `от ${c.Вес_от} кг`);
+  }
+  if (c.Группа_инвалидности) parts.push(`инвалидность: ${c.Группа_инвалидности}`);
+  return parts.length ? parts.join(', ') : 'без ограничений';
 };

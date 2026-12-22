@@ -11,17 +11,21 @@ export default function Events() {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const fetchEvents = async () => {
+    try {
+      const data = await getEvents();
+      const formatted = data.map(formatEvent);
+      setTournaments(formatted);
+      // Обновляем и открытую модалку, чтобы счетчик мест был актуальным
+      setSelectedEvent(prev => (prev ? formatted.find(e => e.id === prev.id) || prev : prev));
+    } catch (err) {
+      console.error('Ошибка загрузки:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchEvents = async () => {
-      try {
-        const data = await getEvents();
-        setTournaments(data.map(formatEvent));
-      } catch (err) {
-        console.error('Ошибка загрузки:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchEvents();
   }, []);
 
@@ -54,7 +58,7 @@ export default function Events() {
           </div>
         )}
       </div>
-      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
+        {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} onChanged={fetchEvents} />}
     </div>
   );
 }
