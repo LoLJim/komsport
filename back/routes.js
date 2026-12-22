@@ -53,7 +53,7 @@ const toTournamentFields = (body) => {
         Дата_проведения: body.date,
         Время_проведения: body.time,
         Крайний_срок_записи: body.deadline,
-        Максимальное_количество_участников: body.maxParticipants,
+        Макс_участников: body.maxParticipants,
         Ограничение_по_возрасту: body.ageLimit,
         id_Судьи: body.judgeId,
         id_Вида_Спорта: body.sportTypeId,
@@ -254,7 +254,7 @@ const missingProfileFields = (competition, categories, facts) => {
 const getRegistrationError = (competition, registeredCount) => {
     if (competition.Статус !== 'Регистрация') return 'Прием заявок на это соревнование закрыт';
     if (competition.Крайний_срок_записи && competition.Крайний_срок_записи < todayISO()) return 'Прием заявок закончился';
-    const max = competition.Максимальное_количество_участников;
+    const max = competition.Макс_участников;
     if (max && registeredCount >= max) return 'Свободных мест нет';
     return null;
 };
@@ -1219,7 +1219,7 @@ router.get('/admin/tournaments/:id/applications', async (req, res) => {
                 title: competition.Название,
                 format: competition.Формат_участия,
                 status: competition.Статус,
-                maxParticipants: competition.Максимальное_количество_участников,
+                maxParticipants: competition.Макс_участников,
                 ageLimit: competition.Ограничение_по_возрасту
             },
             categories,

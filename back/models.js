@@ -119,7 +119,7 @@ const Соревнование = sequelize.define('Соревнование', {
     Адрес: { type: DataTypes.STRING, field: 'Адрес' },
     id_Типа_Соревнования: { type: DataTypes.INTEGER, field: 'id_Типа_Соревнования' },
     id_Вида_Спорта: { type: DataTypes.INTEGER, field: 'id_Вида_Спорта' },
-    Максимальное_количество_участников: { type: DataTypes.INTEGER, field: 'Макс_участников' },
+    Макс_участников: { type: DataTypes.INTEGER, field: 'Макс_участников' },
     Ограничение_по_возрасту: { type: DataTypes.STRING, field: 'Ограничение_по_возрасту' },
     Ограничение_по_здоровью: { type: DataTypes.TEXT, field: 'Ограничение_по_здоровью' },
     Ограничение_по_весовой_категории: { type: DataTypes.STRING, field: 'Ограничение_по_весовой_категории' },

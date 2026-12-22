@@ -51,7 +51,7 @@ export const formatEvent = (e) => {
     location: e.Адрес || e.Место_проведения || 'Место уточняется', // для отображения
     // Для командных соревнований считаем команды, для индивидуальных — участников
     registered: (isTeam ? e.registeredTeams : e.registeredCount) || 0,
-    maxParticipants: e.Максимальное_количество_участников || 0,
+    maxParticipants: e.Макс_участников || 0,
     ageLimit: e.Ограничение_по_возрасту || null,
     categories: categories.map(c => c.Название),
     inclusive: categories.some(c => c.Группа_инвалидности),
