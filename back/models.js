@@ -8,6 +8,9 @@ const sequelize = new Sequelize(
         host: process.env.DB_HOST,
         dialect: 'postgres',
         logging: false,
+        // Короткие псевдонимы в SQL: кириллические имена во вложенных include
+        // превышают лимит PostgreSQL в 63 байта и обрезаются
+        minifyAliases: true,
         define: {
             timestamps: false,
             underscored: true,
@@ -15,6 +18,7 @@ const sequelize = new Sequelize(
         }
     }
 );
+
 
 // --- МОДЕЛИ ---
 
@@ -32,7 +36,7 @@ const Пользователь = sequelize.define('Пользователь', {
     Дата_регистрации: { type: DataTypes.DATEONLY, defaultValue: DataTypes.NOW, field: 'Дата_регистрации' }
 }, { tableName: 'Пользователь' });
 
-// Формат зачета: тип результата и направление сортировки
+// Формат зачета: система проведения, тип результата и направление сортировки
 const Шаблон_Таблиц = sequelize.define('Шаблон_Таблиц', {
     id_Шаблона: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Шаблона' },
     Название: { type: DataTypes.STRING, allowNull: false, field: 'Название' },
