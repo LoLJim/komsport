@@ -43,7 +43,6 @@ export default function EventCard({ event, isAdminView = false, onDelete, onEdit
           
           {isAdminView ? (
             <div className="flex gap-2">
-              <div className="flex gap-2">
               {onManage && (
                 <button onClick={() => onManage(event)} className="px-3 py-1.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
                   Заявки
