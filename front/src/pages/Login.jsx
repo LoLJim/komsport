@@ -1,32 +1,33 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { login } from '../api'; // <-- Наш API
+import ResendVerificationButton from '../components/ResendVerificationButton';
+import { getHomeByRole } from '../utils/authUtils';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [unverifiedEmail, setUnverifiedEmail] = useState(null); // для кнопки повторной отправки
   const navigate = useNavigate();
+  const location = useLocation();
+  const notice = location.state?.message; // сообщение с другой страницы (например, после смены пароля)
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    setUnverifiedEmail(null);
     setLoading(true);
 
     try {
       const response = await login(email, password);
       
       // Распределение по ролям
-      if (response.user.Роль === 'Администратор') {
-        navigate('/admin');
-      } else if (response.user.Роль === 'Судья') {
-        navigate('/judge');
-      } else {
-        navigate('/profile');
-      }
+      navigate(getHomeByRole(response.user.Роль));
     } catch (err) {
       setError(err.message);
+      if (err.code === 'EMAIL_NOT_VERIFIED') setUnverifiedEmail(email);
     } finally {
       setLoading(false);
     }
@@ -43,7 +44,14 @@ export default function Login() {
         <h1 className="mb-2 text-3xl font-bold text-gray-900">Вход в систему</h1>
         <p className="mb-8 text-sm text-gray-500">Войдите, чтобы управлять командой, следить за турнирами и открывать новые возможности.</p>
 
-        {error && <div className="mb-4 p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg">{error}</div>}
+        {notice && !error && <div className="mb-4 p-3 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg">{notice}</div>}
+
+        {error && (
+          <div className="mb-4 p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg">
+            {error}
+            {unverifiedEmail && <div className="mt-2"><ResendVerificationButton email={unverifiedEmail} /></div>}
+          </div>
+        )}
 
         <form className="flex flex-col gap-5" onSubmit={handleSubmit}>
           <div>
@@ -54,6 +62,7 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              autoComplete="email"
               className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" 
             />
           </div>
@@ -65,6 +74,7 @@ export default function Login() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
+              autoComplete="current-password"
               className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" 
             />
           </div>

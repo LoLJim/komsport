@@ -27,6 +27,16 @@ services:
     networks:
       - sports_network
 
+  # Тестовый почтовый сервер: письма не уходят наружу, их видно на http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    container_name: sports_mailpit
+    ports:
+      - "8025:8025"   # веб-интерфейс
+      - "1025:1025"   # SMTP-сервер для бэкенда
+    networks:
+      - sports_network
+
   backend:
     build:
       context: ./back
@@ -41,8 +51,14 @@ services:
       - DB_NAME=sports_db
       - PORT=3000
       - CHOKIDAR_USEPOLLING=true
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - MAIL_FROM=Комспорт <no-reply@komsport.local>
+      - APP_URL=http://localhost:5173
+      - SESSION_SECRET=замените-на-длинную-случайную-строку
     depends_on:
       - postgres
+      - mailpit
     restart: always
     networks:
       - sports_network

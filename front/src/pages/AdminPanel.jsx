@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, logoutUser, getEvents, createTournament, updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser, getSports, getCompetitionTypes } from '../api';
+import { getMe, logoutUser, getEvents, createTournament, 
+  updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
+  getSports, getCompetitionTypes, adminVerifyEmail } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 
@@ -50,9 +52,11 @@ export default function AdminPanel() {
         id: u.id_Пользователя,
         name: `${u.Фамилия} ${u.Имя}`,
         email: u.Email,
+        emailVerified: u.Email_Подтвержден,
         role: u.Роль,
         status: u.Статус_пользователя || 'Активен'
       })));
+
 
       setJudgesList(judgesData);
 
@@ -112,6 +116,17 @@ export default function AdminPanel() {
           showToast('Ошибка: ' + err.message, 'error');
       }
   };
+
+    const handleVerifyEmail = async (userId) => {
+      try {
+          await adminVerifyEmail(userId);
+          await fetchAllData();
+          showToast('Email подтвержден', 'success');
+      } catch (err) {
+          showToast('Ошибка: ' + err.message, 'error');
+      }
+  };
+
 
   const handleDeleteUser = async (userId) => {
       if (window.confirm('Удалить пользователя? Это действие необратимо.')) {
@@ -326,6 +341,12 @@ export default function AdminPanel() {
                                       <td className="py-4">
                                           <div className="font-medium text-gray-900">{u.name}</div>
                                           <div className="text-sm text-gray-500">{u.email}</div>
+                                          {!u.emailVerified && (
+                                              <div className="mt-1 flex items-center gap-2">
+                                                  <span className="px-2 py-0.5 rounded text-xs font-medium bg-yellow-50 text-yellow-700">Email не подтвержден</span>
+                                                  <button onClick={() => handleVerifyEmail(u.id)} className="text-xs font-medium text-blue-600 hover:underline">Подтвердить</button>
+                                              </div>
+                                          )}
                                       </td>
                                       <td className="py-4 text-sm text-gray-600">{u.role}</td>
                                       <td className="py-4">

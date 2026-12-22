@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import { getProfile, updateProfile, getEvents, getMe, logoutUser, getAllTeams } from '../api';
 import { useToast } from '../context/ToastContext';
+import ChangePassword from '../components/ChangePassword';
 
 export default function Profile() {
   const navigate = useNavigate();
@@ -419,6 +420,7 @@ export default function Profile() {
           )}
 
           {activeTab === 'settings' && (
+            <div className="space-y-6">
             <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
               <h2 className="text-lg font-semibold text-gray-900 mb-6">Настройки профиля</h2>
               <form onSubmit={handleSaveSettings} className="space-y-5 max-w-lg">
@@ -529,6 +531,8 @@ export default function Profile() {
                   </button>
                 </div>
               </form>
+            </div>
+            <ChangePassword/>
             </div>
           )}
 

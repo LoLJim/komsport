@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getMe, logoutUser } from '../api'; // <-- Импортируем методы API
+import { getHomeByRole } from '../utils/authUtils';
+
 
 export default function Header() {
   const location = useLocation();
@@ -42,12 +44,7 @@ export default function Header() {
   const isActive = (path) => location.pathname === path;
 
   // Определяем, куда вести пользователя по клику на его имя
-  const getProfileLink = () => {
-    if (!user) return '/';
-    if (user.Роль === 'Администратор') return '/admin';
-    if (user.Роль === 'Судья') return '/judge';
-    return '/profile';
-  };
+  const getProfileLink = () => (user ? getHomeByRole(user.Роль) : '/');
 
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-50">

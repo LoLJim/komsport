@@ -15,6 +15,9 @@ import Register from './pages/Register';
 import Tables from './pages/Tables';
 import TournamentDetails from './pages/TournamentDetails';
 import ForgotPassword from './pages/ForgotPassword';
+import VerifyEmail from './pages/VerifyEmail';
+import ResetPassword from './pages/ResetPassword';
+
 
 function LayoutWithHeader() {
   return (
@@ -35,7 +38,8 @@ function App() {
       <Routes>
         <Route path="/register" element={<><ScrollToTop /><Register /></>} />
         <Route path="/forgot-password" element={<><ScrollToTop /><ForgotPassword /></>} />
-
+        <Route path="/verify-email/:token" element={<VerifyEmail />} />
+        <Route path="/reset-password/:token" element={<ResetPassword />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/admin" element={<AdminPanel />} />
         <Route path="/team/:id" element={<TeamPage />} />

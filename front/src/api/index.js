@@ -23,9 +23,9 @@ export const login = async (email, password) => {
  * @param {string} userData.firstName - Имя
  * @param {string} userData.lastName - Фамилия
  * @param {string} userData.email - Email
- * @param {string} userData.password - Пароль
- * @param {string} userData.role - Роль (Участник, Судья, Тренер)
- * @returns {Promise<Object>} Объект с сообщением и созданным пользователем
+ * @param {string} userData.password - Пароль (не короче 6 символов)
+ * @param {string} userData.role - Роль (Участник, Тренер). Судей назначает администратор
+ * @returns {Promise<Object>} { message, email } — вход выполняется после подтверждения email
  */
 export const register = async (userData) => {
   return apiRequest('/register', {
@@ -33,6 +33,66 @@ export const register = async (userData) => {
     body: JSON.stringify(userData),
   });
 };
+
+/**
+ * Подтверждение email по токену из письма.
+ * При успехе сервер сразу создает сессию
+ * @param {string} token - Токен из ссылки
+ * @returns {Promise<Object>} { message, user } (user = null, если вход невозможен)
+ */
+export const verifyEmail = async (token) => {
+  return apiRequest('/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+};
+
+/**
+ * Повторная отправка письма подтверждения
+ * @param {string} email - Email пользователя
+ */
+export const resendVerification = async (email) => {
+  return apiRequest('/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+};
+
+/**
+ * Запрос ссылки для сброса пароля
+ * @param {string} email - Email пользователя
+ */
+export const forgotPassword = async (email) => {
+  return apiRequest('/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+};
+
+/**
+ * Установка нового пароля по токену из письма
+ * @param {string} token - Токен из ссылки
+ * @param {string} password - Новый пароль
+ */
+export const resetPassword = async (token, password) => {
+  return apiRequest('/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
+};
+
+/**
+ * Смена пароля в личном кабинете
+ * @param {string} currentPassword - Текущий пароль
+ * @param {string} newPassword - Новый пароль
+ */
+export const changePassword = async (currentPassword, newPassword) => {
+  return apiRequest('/me/password', {
+    method: 'PUT',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+};
+
 
 // =====================================================================
 // 2. МЕРОПРИЯТИЯ (Соревнования)
@@ -238,6 +298,10 @@ export const updateUserStatus = async (userId, status) => {
     method: 'PUT',
     body: JSON.stringify({ status }),
   });
+};
+
+export const adminVerifyEmail = async (userId) => {
+  return apiRequest(`/admin/users/${userId}/verify-email`, { method: 'PUT' });
 };
 
 export const deleteUser = async (userId) => {

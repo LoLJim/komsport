@@ -25,6 +25,7 @@ export const apiRequest = async (endpoint, options = {}) => {
   if (!response.ok) {
     const error = new Error(data?.error || `Ошибка сервера (${response.status})`);
     error.status = response.status; // 401 — не авторизован, 403 — нет прав, 404 — не найдено
+    error.code = data?.code; // машинный код ошибки, например EMAIL_NOT_VERIFIED
     throw error;
   }
 

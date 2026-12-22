@@ -1,11 +1,43 @@
 const express = require('express');
-const { sequelize } = require('./models'); // <-- в начале файла, если еще не импортирован
-
-const router = express.Router();
-
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { Op } = require('sequelize');
+const { sendVerificationEmail, sendPasswordResetEmail } = require('./mailer');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 
+const router = express.Router();
+const { 
+    sequelize,
+    Пользователь, 
+    Токен_пользователя,
+    Участник, 
+    Команда, 
+    Соревнование, 
+    Категория,
+    Матч,
+    Тип_соревнования,
+    Турнирная_Сетка, 
+    Таблица_Команд, 
+    Таблица_Участников, 
+    Участник_в_соревновании,
+    Команда_в_соревновании,
+    Победители_среди_участников,
+    Победители_среди_команд,
+    Судья,
+    Состоит_в_команде,
+    Тренер,
+    Вид_спорта
+} = require('./models');
+
+// =====================================================================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// =====================================================================
+
+// Убираем пароль из объекта пользователя перед отправкой на фронт
+const toSafeUser = (user) => {
+    const { Пароль, ...safeUser } = user.toJSON();
+    return safeUser;
+};
 
 // Переводит тело запроса формы турнира в поля модели Соревнование.
 // Пустые строки превращаются в null, неуказанные поля пропускаются (для PUT)
@@ -34,17 +66,90 @@ const toTournamentFields = (body) => {
     );
 };
 
-// Убираем пароль из объекта пользователя перед отправкой на фронт
-const toSafeUser = (user) => {
-    const { Пароль, ...safeUser } = user.toJSON();
-    return safeUser;
-};
-
 // Возвращает id_Судьи текущего пользователя (null для администратора)
 const getCurrentJudgeId = async (user) => {
     if (user.Роль === 'Администратор') return null;
     const judge = await Судья.findOne({ where: { id_Пользователя: user.id_Пользователя } });
     return judge ? judge.id_Судьи : -1; // -1 — роль "Судья", но записи нет: доступа ни к чему
+};
+
+// Название стороны матча: команда (футбол) или участник (бокс, шахматы)
+const matchSideName = (team, participant, fallback) => {
+    if (team) return team.Название;
+    if (participant?.Пользователь) return `${participant.Пользователь.Фамилия} ${participant.Пользователь.Имя}`;
+    return fallback;
+};
+
+// --- Подтверждение email и восстановление пароля ---
+
+// Сроки действия токенов и защита от спама письмами
+const VERIFY_TTL_MIN = 24 * 60; // подтверждение email — 24 часа
+const RESET_TTL_MIN = 60;       // сброс пароля — 1 час
+const RESEND_COOLDOWN_MS = 60 * 1000; // повторное письмо — не чаще раза в минуту
+
+// Email сравниваем без учета регистра и пробелов по краям
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+// Возвращает текст ошибки или null, если пароль подходит
+const validatePassword = (password) => {
+    if (!password || password.length < 6) return 'Пароль должен быть не короче 6 символов';
+    if (password.length > 72) return 'Пароль должен быть не длиннее 72 символов'; // ограничение bcrypt
+    return null;
+};
+
+// В БД хранится только хеш токена: утечка базы не дает готовых ссылок
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+// Создает одноразовый токен. Старые токены того же типа становятся недействительными
+const createUserToken = async (userId, type, ttlMinutes, transaction) => {
+    // Заодно чистим все просроченные токены
+    await Токен_пользователя.destroy({ where: { Истекает: { [Op.lt]: new Date() } }, transaction });
+    await Токен_пользователя.destroy({ where: { id_Пользователя: userId, Тип: type }, transaction });
+
+    const token = crypto.randomBytes(32).toString('hex');
+    await Токен_пользователя.create({
+        Токен: hashToken(token),
+        id_Пользователя: userId,
+        Тип: type,
+        Истекает: new Date(Date.now() + ttlMinutes * 60 * 1000)
+    }, { transaction });
+    return token;
+};
+
+// Находит действующий (не просроченный) токен вместе с пользователем
+const findValidToken = async (token, type) => {
+    if (!token || typeof token !== 'string') return null;
+    return Токен_пользователя.findOne({
+        where: { Токен: hashToken(token), Тип: type, Истекает: { [Op.gt]: new Date() } },
+        include: [Пользователь]
+    });
+};
+
+// Можно ли отправить письмо снова (прошла ли минута с прошлого)
+const canResend = async (userId, type, ttlMinutes) => {
+    const last = await Токен_пользователя.findOne({ where: { id_Пользователя: userId, Тип: type } });
+    if (!last) return true;
+    const createdAt = new Date(last.Истекает).getTime() - ttlMinutes * 60 * 1000;
+    return Date.now() - createdAt > RESEND_COOLDOWN_MS;
+};
+
+// Новая сессия при входе (защита от фиксации сессии)
+const startSession = (req, user) => new Promise((resolve, reject) => {
+    req.session.regenerate((err) => {
+        if (err) return reject(err);
+        req.session.userId = user.id_Пользователя;
+        req.session.role = user.Роль;
+        req.session.save((saveErr) => (saveErr ? reject(saveErr) : resolve()));
+    });
+});
+
+// Завершает все сессии пользователя, кроме указанной (таблица "session" из server.js)
+const destroyUserSessions = async (userId, exceptSid = null) => {
+    await sequelize.query(
+        `DELETE FROM "session" WHERE sess->>'userId' = :userId ${exceptSid ? 'AND sid <> :exceptSid' : ''}`,
+        { replacements: { userId: String(userId), exceptSid } }
+    );
 };
 
 // =====================================================================
@@ -53,51 +158,49 @@ const getCurrentJudgeId = async (user) => {
 router.use('/admin', requireRole('Администратор'));
 router.use('/judge', requireRole('Судья', 'Администратор'));
 
-
-const { 
-    Пользователь, 
-    Участник, 
-    Команда, 
-    Соревнование, 
-    Категория,
-    Матч,
-    Тип_соревнования,
-    Турнирная_Сетка, 
-    Таблица_Команд, 
-    Таблица_Участников, 
-    Участник_в_соревновании,
-    Команда_в_соревновании,
-    Победители_среди_участников,
-    Победители_среди_команд,
-    Судья,
-    Состоит_в_команде,
-    Тренер,
-    Вид_спорта
-} = require('./models');
-
-
 // =====================================================================
 // 1. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ (Экраны Вход и Регистрация)
 // =====================================================================
 
 router.post('/login', async (req, res) => {
-    //  ... swagger-комментарии без изменений ...
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Вход в систему'
+    //  #swagger.description = 'Авторизация пользователя по email и паролю.'
+    /*  #swagger.parameters['body'] = {
+            in: 'body',
+            description: 'Учетные данные пользователя',
+            required: true,
+            schema: {
+                $email: 'pavel@mail.ru',
+                $password: 'user_pass'
+            }
+    } */
+    /*  #swagger.responses[200] = { 
+            description: 'Успешный вход. Возвращает данные пользователя.',
+            schema: { message: 'Успешный вход', user: { id_Пользователя: 3, Имя: 'Павел', Роль: 'Участник' } } 
+    } */
+    /*  #swagger.responses[401] = { 
+            description: 'Неверный email или пароль.' 
+    } */
     try {
-        const { email, password } = req.body;
+        const email = normalizeEmail(req.body.email);
+        const { password } = req.body;
         const user = await Пользователь.findOne({ where: { Email: email } });
 
         // Одинаковое сообщение для "нет email" и "неверный пароль" — не подсказываем злоумышленнику
-        if (!user || !(await bcrypt.compare(password, user.Пароль))) {
+        if (!user || user.Статус_пользователя === 'Удален' || !(await bcrypt.compare(password || '', user.Пароль))) {
             return res.status(401).json({ error: 'Неверный email или пароль' });
         }
         if (user.Статус_пользователя === 'Заблокирован') {
             return res.status(403).json({ error: 'Учетная запись заблокирована. Обратитесь к администратору.' });
         }
-        // Проверка Email_Подтвержден появится на этапе 3, когда заработает отправка писем
+        if (!user.Email_Подтвержден) {
+            // code нужен фронтенду, чтобы показать кнопку повторной отправки письма
+            return res.status(403).json({ error: 'Подтвердите email по ссылке из письма', code: 'EMAIL_NOT_VERIFIED' });
+        }
         
-        // СОХРАНЯЕМ СЕССИЮ
-        req.session.userId = user.id_Пользователя;
-        req.session.role = user.Роль;
+        // СОХРАНЯЕМ СЕССИЮ (новый идентификатор сессии при каждом входе)
+        await startSession(req, user);
         
         res.json({ message: 'Успешный вход', user: toSafeUser(user) });
     } catch (error) {
@@ -105,19 +208,22 @@ router.post('/login', async (req, res) => {
     }
 });
 
-
-
 router.post('/register', async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Регистрация (вход — после подтверждения email)'
     try {
-        const { firstName, lastName, email, password, role } = req.body;
+        const { firstName, lastName, password, role } = req.body;
+        const email = normalizeEmail(req.body.email);
 
         // 0. Валидация
-        if (!firstName || !lastName || !email || !password) {
+        if (!firstName?.trim() || !lastName?.trim() || !email || !password) {
             return res.status(400).json({ error: 'Заполните все обязательные поля' });
         }
-        if (password.length < 6) {
-            return res.status(400).json({ error: 'Пароль должен быть не короче 6 символов' });
+        if (!isValidEmail(email)) {
+            return res.status(400).json({ error: 'Некорректный email' });
         }
+        const passwordError = validatePassword(password);
+        if (passwordError) return res.status(400).json({ error: passwordError });
 
         // Самостоятельно можно зарегистрироваться только участником или тренером.
         // Судей и администраторов назначает администратор
@@ -126,7 +232,7 @@ router.post('/register', async (req, res) => {
 
         const emailTaken = await Пользователь.findOne({ where: { Email: email } });
         if (emailTaken) {
-            return res.status(409).json({ error: 'Пользователь с таким email уже существует' });
+            return res.status(409).json({ error: 'Пользователь с таким email уже существует. Если это вы — войдите или восстановите пароль.' });
         }
 
         // Генерируем уникальный логин из email: ivan, ivan1, ivan2...
@@ -139,36 +245,200 @@ router.post('/register', async (req, res) => {
 
         const passwordHash = await bcrypt.hash(password, 10);
 
-        // 1–2. Создаем пользователя и запись роли атомарно:
-        // если второй INSERT упадет, первый откатится
-        const newUser = await sequelize.transaction(async (t) => {
-            const user = await Пользователь.create({
-                Имя: firstName,
-                Фамилия: lastName,
+        // 1. Пользователь, запись роли и токен подтверждения — атомарно
+        const { user, token } = await sequelize.transaction(async (t) => {
+            const createdUser = await Пользователь.create({
+                Имя: firstName.trim(),
+                Фамилия: lastName.trim(),
                 Email: email,
                 Пароль: passwordHash,
                 Роль: safeRole,
-                Логин: login
+                Логин: login,
+                Email_Подтвержден: false
             }, { transaction: t });
 
             if (safeRole === 'Участник') {
-                await Участник.create({ id_Пользователя: user.id_Пользователя }, { transaction: t });
+                await Участник.create({ id_Пользователя: createdUser.id_Пользователя }, { transaction: t });
             } else if (safeRole === 'Тренер') {
-                await Тренер.create({ id_Пользователя: user.id_Пользователя, Спортивная_организация: 'Не указана' }, { transaction: t });
+                await Тренер.create({ id_Пользователя: createdUser.id_Пользователя, Спортивная_организация: 'Не указана' }, { transaction: t });
             }
 
-            return user;
+            const verifyToken = await createUserToken(createdUser.id_Пользователя, 'Подтверждение', VERIFY_TTL_MIN, t);
+            return { user: createdUser, token: verifyToken };
         });
 
-        // 3. СРАЗУ АВТОРИЗУЕМ (создаем сессию)
-        // На этапе 3 здесь будет отправка письма с подтверждением вместо автовхода
-        req.session.userId = newUser.id_Пользователя;
-        req.session.role = newUser.Роль;
-        
-        res.status(201).json({ message: 'Пользователь создан и авторизован', user: toSafeUser(newUser) });
+        // 2. Письмо отправляем после фиксации транзакции.
+        // Если почта недоступна — пользователь все равно создан и сможет запросить письмо повторно
+        try {
+            await sendVerificationEmail(user, token);
+        } catch (mailError) {
+            console.error('Ошибка отправки письма подтверждения:', mailError);
+        }
+
+        // 3. Сессию НЕ создаем: войти можно только после подтверждения email
+        res.status(201).json({
+            message: 'Регистрация почти завершена. Подтвердите email по ссылке из письма.',
+            email: user.Email
+        });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
+});
+
+// =====================================================================
+// 1.1. ПОДТВЕРЖДЕНИЕ EMAIL И ВОССТАНОВЛЕНИЕ ПАРОЛЯ
+// =====================================================================
+
+router.post('/verify-email', async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Подтверждение email по токену из письма'
+    try {
+        const record = await findValidToken(req.body.token, 'Подтверждение');
+        if (!record || !record.Пользователь) {
+            return res.status(400).json({ error: 'Ссылка недействительна или устарела. Если email уже подтвержден — просто войдите.' });
+        }
+
+        const user = record.Пользователь;
+        await sequelize.transaction(async (t) => {
+            await user.update({ Email_Подтвержден: true }, { transaction: t });
+            await Токен_пользователя.destroy({ where: { id_Пользователя: user.id_Пользователя, Тип: 'Подтверждение' }, transaction: t });
+        });
+
+        // Заблокированного не авторизуем, хотя email подтверждаем
+        if (user.Статус_пользователя !== 'Активен') {
+            return res.json({ message: 'Email подтвержден', user: null });
+        }
+
+        // Сразу авторизуем — пользователь только что доказал владение почтой
+        await startSession(req, user);
+        res.json({ message: 'Email подтвержден', user: toSafeUser(user) });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.post('/resend-verification', async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Повторная отправка письма подтверждения'
+    // Ответ всегда одинаковый — нельзя узнать, зарегистрирован ли email
+    const genericMessage = 'Если аккаунт существует и еще не подтвержден, мы отправили письмо повторно.';
+    try {
+        const user = await Пользователь.findOne({ where: { Email: normalizeEmail(req.body.email) } });
+
+        if (user && !user.Email_Подтвержден && user.Статус_пользователя === 'Активен'
+            && await canResend(user.id_Пользователя, 'Подтверждение', VERIFY_TTL_MIN)) {
+            const token = await createUserToken(user.id_Пользователя, 'Подтверждение', VERIFY_TTL_MIN);
+            await sendVerificationEmail(user, token);
+        }
+
+        res.json({ message: genericMessage });
+    } catch (error) {
+        console.error('Ошибка повторной отправки:', error);
+        res.status(500).json({ error: 'Не удалось отправить письмо. Попробуйте позже.' });
+    }
+});
+
+router.post('/forgot-password', async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Запрос ссылки для сброса пароля'
+    // Ответ всегда одинаковый — нельзя узнать, зарегистрирован ли email
+    const genericMessage = 'Если аккаунт с таким email существует, мы отправили на него ссылку для смены пароля.';
+    try {
+        const email = normalizeEmail(req.body.email);
+        if (!isValidEmail(email)) {
+            return res.status(400).json({ error: 'Некорректный email' });
+        }
+
+        const user = await Пользователь.findOne({ where: { Email: email } });
+
+        if (user && user.Статус_пользователя === 'Активен'
+            && await canResend(user.id_Пользователя, 'Сброс_пароля', RESET_TTL_MIN)) {
+            const token = await createUserToken(user.id_Пользователя, 'Сброс_пароля', RESET_TTL_MIN);
+            await sendPasswordResetEmail(user, token);
+        }
+
+        res.json({ message: genericMessage });
+    } catch (error) {
+        console.error('Ошибка восстановления пароля:', error);
+        res.status(500).json({ error: 'Не удалось отправить письмо. Попробуйте позже.' });
+    }
+});
+
+router.post('/reset-password', async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Установка нового пароля по токену из письма'
+    try {
+        const { token, password } = req.body;
+
+        const passwordError = validatePassword(password);
+        if (passwordError) return res.status(400).json({ error: passwordError });
+
+        const record = await findValidToken(token, 'Сброс_пароля');
+        if (!record || !record.Пользователь) {
+            return res.status(400).json({ error: 'Ссылка недействительна или устарела. Запросите новую.' });
+        }
+
+        const user = record.Пользователь;
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        await sequelize.transaction(async (t) => {
+            // Переход по ссылке из письма подтверждает и владение почтой
+            await user.update({ Пароль: passwordHash, Email_Подтвержден: true }, { transaction: t });
+            // Все токены пользователя (и сброса, и подтверждения) больше не нужны
+            await Токен_пользователя.destroy({ where: { id_Пользователя: user.id_Пользователя }, transaction: t });
+        });
+
+        // Выкидываем все сессии: если пароль был украден, злоумышленник потеряет доступ
+        await destroyUserSessions(user.id_Пользователя);
+
+        res.json({ message: 'Пароль изменен. Войдите с новым паролем.' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/me/password', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Смена пароля в личном кабинете'
+    try {
+        const { currentPassword, newPassword } = req.body;
+
+        const passwordError = validatePassword(newPassword);
+        if (passwordError) return res.status(400).json({ error: passwordError });
+
+        // req.user загружен без пароля — берем запись целиком
+        const user = await Пользователь.findByPk(req.user.id_Пользователя);
+        if (!(await bcrypt.compare(currentPassword || '', user.Пароль))) {
+            return res.status(400).json({ error: 'Текущий пароль указан неверно' });
+        }
+
+        await user.update({ Пароль: await bcrypt.hash(newPassword, 10) });
+
+        // Завершаем сессии на других устройствах, текущую оставляем
+        await destroyUserSessions(user.id_Пользователя, req.sessionID);
+
+        res.json({ message: 'Пароль изменен' });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/me', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Текущий пользователь'
+    // requireAuth уже загрузил пользователя из БД (без пароля)
+    // и отклонил заблокированных и удаленных
+    res.json(req.user);
+});
+
+router.post('/logout', (req, res) => {
+    //  #swagger.tags = ['Auth']
+    //  #swagger.summary = 'Выход из системы'
+    req.session.destroy((err) => {
+        if (err) return res.status(500).json({ error: 'Ошибка выхода' });
+        res.clearCookie('connect.sid'); // Очищаем куки
+        res.json({ message: 'Выход выполнен' });
+    });
 });
 
 
@@ -726,24 +996,6 @@ router.post('/tournaments/:id/register', requireAuth, async (req, res) => {
     }
 });
 
-
-router.get('/me', requireAuth, async (req, res) => {
-    // requireAuth уже загрузил пользователя из БД (без пароля)
-    // и отклонил заблокированных и удаленных
-    res.json(req.user);
-});
-
-
-
-router.post('/logout', (req, res) => {
-    req.session.destroy((err) => {
-        if (err) return res.status(500).json({ error: 'Ошибка выхода' });
-        res.clearCookie('connect.sid'); // Очищаем куки
-        res.json({ message: 'Выход выполнен' });
-    });
-});
-
-
 router.get('/user/:userId/role-info', requireSelfOrAdmin, async (req, res) => {
         try {
         const user = await Пользователь.findByPk(req.params.userId, {
@@ -902,6 +1154,23 @@ router.put('/admin/users/:id/status', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
+router.put('/admin/users/:id/verify-email', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Подтвердить email пользователя вручную'
+    try {
+        const user = await Пользователь.findByPk(req.params.id);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+
+        await user.update({ Email_Подтвержден: true });
+        await Токен_пользователя.destroy({ where: { id_Пользователя: user.id_Пользователя, Тип: 'Подтверждение' } });
+
+        res.json({ message: 'Email подтвержден', user: toSafeUser(user) });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
 
 
 // --- УДАЛЕНИЕ ПОЛЬЗОВАТЕЛЯ (И ВСЕХ ЕГО ЗАПИСЕЙ) ---
