@@ -214,7 +214,7 @@ export default function Profile() {
     { label: 'Заявок подано', value: allApplications.length },
     { label: 'Одобрено', value: allApplications.filter(a => a.status === 'Одобрена').length },
     { label: 'Турниров завершено', value: allApplications.filter(a => a.status === 'Одобрена' && a.tournamentStatus === 'Завершен').length },
-    { label: 'Наград', value: 0 },
+    { label: 'Призовых мест', value: allApplications.filter(a => a.place && a.place <= 3).length },
   ];
 
   const fullName = `${profileData.firstName} ${profileData.lastName}`.trim();

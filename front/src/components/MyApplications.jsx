@@ -39,6 +39,11 @@ export default function MyApplications({ applications, onWithdraw, limit }) {
               {[a.sport, formatDate(a.date), a.location].filter(Boolean).join(' • ')}
             </p>
             <p className="text-sm text-gray-600 mt-1">{a.subject}</p>
+            {a.place != null && (
+              <p className="text-sm font-semibold text-blue-600 mt-1">
+                Место: {a.place} из {a.placeTotal}{a.result ? ` • ${a.result}` : ''}
+              </p>
+            )}
           </div>
           {onWithdraw && a.tournamentStatus === 'Регистрация' && (
             <button onClick={() => onWithdraw(a)} className="text-sm font-medium text-red-600 hover:underline">Отозвать</button>

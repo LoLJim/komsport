@@ -1,0 +1,121 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getScoringInfo, generateBracket, recalculateStandings, finishTournament } from '../api';
+import { useToast } from '../context/ToastContext';
+
+const SYSTEM_LABELS = {
+  'Олимпийская': 'Олимпийская система (на выбывание)',
+  'Круговая': 'Круговая система (каждый с каждым)',
+  'Зачет': 'Зачет по результату (время / очки)',
+};
+
+// Блок администратора: сетка, пересчет и завершение соревнования
+export default function CompetitionControl({ tournamentId, refreshKey, onChanged }) {
+  const { showToast } = useToast();
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setInfo(await getScoringInfo(tournamentId));
+    } catch (err) {
+      showToast('Ошибка загрузки зачета: ' + err.message, 'error');
+    }
+  }, [tournamentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // refreshKey меняется, когда в списке заявок что-то одобрили или отклонили
+  useEffect(() => { load(); }, [load, refreshKey]);
+
+  // Выполняет действие; null в ответе означает "пользователь отменил"
+  const run = async (action) => {
+    setBusy(true);
+    try {
+      const result = await action();
+      if (result) {
+        showToast(result.message || 'Готово', 'success');
+        await load();
+        if (onChanged) onChanged();
+      }
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGenerate = () => {
+    const text = info.hasBracket
+      ? 'Сетка уже сформирована. Пересоздать? Несыгранные матчи удалятся, пары будут определены заново жребием.'
+      : 'Сформировать сетку из одобренных заявок? Пары определяются жребием.';
+    if (window.confirm(text)) run(() => generateBracket(tournamentId));
+  };
+
+  const handleFinish = () => {
+    if (!window.confirm('Завершить соревнование и зафиксировать победителей?')) return;
+    run(async () => {
+      try {
+        return await finishTournament(tournamentId);
+      } catch (err) {
+        // Остались несыгранные матчи — спрашиваем подтверждение
+        if (err.code === 'UNFINISHED_MATCHES') {
+          return window.confirm(err.message) ? finishTournament(tournamentId, true) : null;
+        }
+        throw err;
+      }
+    });
+  };
+
+  if (!info) return null;
+  const isResultsOnly = info.system === 'Зачет';
+  const buttonClass = 'px-4 py-2 text-sm font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed';
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm mb-6">
+      <div className="flex flex-wrap justify-between items-start gap-3 mb-4">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">Проведение и зачет</h2>
+          <p className="text-sm text-gray-500">
+            {SYSTEM_LABELS[info.system] || info.system} • {info.isTeam ? 'Команд' : 'Участников'} допущено: {info.approvedCount}
+          </p>
+        </div>
+        <Link to={`/tables/${tournamentId}`} className="text-sm font-medium text-blue-600 hover:underline">Открыть таблицу →</Link>
+      </div>
+
+      {!info.judgeAssigned && (
+        <div className="mb-4 p-3 text-sm text-yellow-800 bg-yellow-50 border border-yellow-200 rounded-lg">
+          Не назначен главный судья. Укажите его в настройках турнира: он вводит результаты.
+        </div>
+      )}
+
+      <p className="mb-4 text-sm text-gray-700">
+        {isResultsOnly
+          ? `Результатов внесено: ${info.resultsCount} из ${info.approvedCount}`
+          : info.hasBracket
+            ? `Матчей завершено: ${info.matchesFinished} из ${info.matchesTotal}`
+            : 'Сетка еще не сформирована'}
+      </p>
+
+      <div className="flex flex-wrap gap-2">
+        {!isResultsOnly && info.status !== 'Завершен' && (
+          <button onClick={handleGenerate} disabled={busy || !info.judgeAssigned} className={`${buttonClass} text-white bg-blue-600 hover:bg-blue-700`}>
+            {info.hasBracket ? 'Пересоздать сетку' : 'Сформировать сетку'}
+          </button>
+        )}
+        <button onClick={() => run(() => recalculateStandings(tournamentId))} disabled={busy} className={`${buttonClass} text-gray-700 bg-gray-100 hover:bg-gray-200`}>
+          Пересчитать таблицу
+        </button>
+        {info.status !== 'Завершен' && (
+          <button onClick={handleFinish} disabled={busy} className={`${buttonClass} text-white bg-green-600 hover:bg-green-700`}>
+            Завершить соревнование
+          </button>
+        )}
+      </div>
+
+      <p className="mt-4 text-xs text-gray-400">
+        {isResultsOnly
+          ? 'Судья вносит время или очки в панели судьи на вкладке «Зачет». Места в категориях считаются автоматически.'
+          : 'Сетка формируется только из одобренных заявок, отдельно для каждой категории. Победители проходят дальше автоматически.'}
+      </p>
+    </div>
+  );
+}

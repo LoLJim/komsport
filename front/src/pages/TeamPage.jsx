@@ -1,6 +1,8 @@
 import {useState, useEffect } from 'react';
 import {Link, useParams, useNavigate } from 'react-router-dom';
 import { getMe, getTeamDetails } from '../api'; // <-- Импорт API
+import { formatDate } from '../utils/eventUtils';
+
 
 export default function TeamPage() {
   const { id } = useParams();
@@ -147,9 +149,32 @@ export default function TeamPage() {
               <p className="text-gray-500 text-sm">Пока нет сыгранных матчей.</p>
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
-              {/* ... верстка таблицы истории (оставил на будущее) ... */}
-            </table>
+                        <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-gray-200 text-sm text-gray-500">
+                    <th className="pb-3 font-medium">Дата</th>
+                    <th className="pb-3 font-medium">Турнир</th>
+                    <th className="pb-3 font-medium">Соперник</th>
+                    <th className="pb-3 font-medium text-center">Счет</th>
+                    <th className="pb-3 font-medium text-right">Итог</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {teamDetails.history.map((h) => (
+                    <tr key={h.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
+                      <td className="py-3 text-sm text-gray-500">{formatDate(h.date)}</td>
+                      <td className="py-3 text-sm text-gray-900">{h.tournament}</td>
+                      <td className="py-3 text-sm text-gray-900">{h.opponent}</td>
+                      <td className="py-3 text-center font-bold text-gray-900">{h.score}</td>
+                      <td className="py-3 text-right">
+                        <span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getResultColor(h.result)}`}>{h.result}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
 

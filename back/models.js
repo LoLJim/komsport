@@ -37,6 +37,7 @@ const Шаблон_Таблиц = sequelize.define('Шаблон_Таблиц', 
     id_Шаблона: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Шаблона' },
     Название: { type: DataTypes.STRING, allowNull: false, field: 'Название' },
     Шаблон: { type: DataTypes.TEXT, field: 'Шаблон' },
+    Система: { type: DataTypes.STRING, defaultValue: 'Олимпийская', field: 'Система' },
     Тип_результата: { type: DataTypes.STRING, field: 'Тип_результата' },
     Лучше_меньше: { type: DataTypes.BOOLEAN, defaultValue: false, field: 'Лучше_меньше' }
 }, { tableName: 'Шаблон_Таблиц' });
@@ -134,6 +135,7 @@ const Соревнование = sequelize.define('Соревнование', {
 const Турнирная_Сетка = sequelize.define('Турнирная_Сетка', {
     id_Сетки: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Сетки' },
     id_Соревнования: { type: DataTypes.INTEGER, field: 'id_Соревнования' },
+    id_Категории: { type: DataTypes.INTEGER, field: 'id_Категории' },
     Уровень_вложенности: { type: DataTypes.INTEGER, field: 'Уровень_вложенности' },
     id_Родительской_Сетки: { type: DataTypes.INTEGER, field: 'id_Родительской_Сетки' },
     Название_этапа: { type: DataTypes.STRING, field: 'Название_этапа' }
@@ -158,6 +160,7 @@ const Матч = sequelize.define('Матч', {
     id_Соревнования: { type: DataTypes.INTEGER, allowNull: false, field: 'id_Соревнования' },
     id_Сетки: { type: DataTypes.INTEGER, field: 'id_Сетки' },
     id_Следующего_Матча: { type: DataTypes.INTEGER, field: 'id_Следующего_Матча' },
+    Номер_в_этапе: { type: DataTypes.INTEGER, field: 'Номер_в_этапе' },
     id_Команды_1: { type: DataTypes.INTEGER, field: 'id_Команды_1' },
     id_Команды_2: { type: DataTypes.INTEGER, field: 'id_Команды_2' },
     id_Участника_1: { type: DataTypes.INTEGER, field: 'id_Участника_1' },
@@ -376,6 +379,11 @@ const Победители_среди_команд = sequelize.define('Побе�
 // --- Вложенность сетки (дерево) ---
 Турнирная_Сетка.hasMany(Турнирная_Сетка, { foreignKey: 'id_Родительской_Сетки', as: 'Дочерние' });
 Турнирная_Сетка.belongsTo(Турнирная_Сетка, { foreignKey: 'id_Родительской_Сетки', as: 'Родитель' });
+
+// --- Корневой узел сетки относится к категории ---
+Категория.hasMany(Турнирная_Сетка, { foreignKey: 'id_Категории' });
+Турнирная_Сетка.belongsTo(Категория, { foreignKey: 'id_Категории' });
+
 
 // --- Матчи ---
 Соревнование.hasMany(Матч, { foreignKey: 'id_Соревнования', as: 'Матчи' });

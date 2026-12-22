@@ -300,7 +300,7 @@ export default function AdminPanel() {
                             <td className="py-4 font-medium text-gray-900">{t.title}</td>
                             <td className="py-4 text-sm text-gray-500">{formatDate(t.startDate)}</td>
                             <td className="py-4"><span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getStatusColor(t.status)}`}>{t.status}</span></td>
-                            <td className="py-4 text-sm text-gray-900"><td className="py-4 text-sm text-gray-900">{t.registered} / {t.maxParticipants || '∞'}</td></td>
+                            <td className="py-4 text-sm text-gray-900">{t.registered} / {t.maxParticipants || '∞'}</td>
                             <td className="py-4 text-right">
                               <button onClick={() => setManagingTournamentId(t.id)} className="text-gray-500 hover:text-gray-800 mr-3" title="Заявки и категории">📋</button>
                               <button onClick={() => openEditModal(t)} className="text-blue-500 hover:text-blue-700 mr-3">✏️</button>

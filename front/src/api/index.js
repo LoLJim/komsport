@@ -181,8 +181,7 @@ export const createTournament = async (tournamentData) => {
 
 /**
  * Получить турнирную таблицу (позиции команд)
- * @param {number|string} tournamentId - ID соревнования
- * @returns {Promise<Array>} Массив с очками и местами команд
+* @returns {Promise<Object>} { system, resultType, isTeam, categories, teams, participants }
  */
 export const getStandings = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/standings`, {
@@ -192,8 +191,7 @@ export const getStandings = async (tournamentId) => {
 
 /**
  * Получить сетку плей-офф (этапы соревнования)
- * @param {number|string} tournamentId - ID соревнования
- * @returns {Promise<Array>} Массив этапов (1/4, 1/2, финал)
+ * @returns {Promise<Object>} { system, isTeam, roots } — дерево этапов с матчами
  */
 export const getBracket = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/bracket`, {
@@ -404,3 +402,52 @@ export const deleteUser = async (userId) => {
   return apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
 };
 
+
+// =====================================================================
+// 8. ЗАЧЕТ, СЕТКА, РЕЗУЛЬТАТЫ
+// =====================================================================
+
+// --- АДМИН ---
+
+export const getScoringInfo = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/scoring`, { method: 'GET' });
+};
+
+export const generateBracket = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/bracket/generate`, { method: 'POST' });
+};
+
+export const recalculateStandings = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/recalculate`, { method: 'POST' });
+};
+
+/**
+ * Завершить соревнование
+ * @param {boolean} force - завершить, даже если остались несыгранные матчи
+ */
+export const finishTournament = async (tournamentId, force = false) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/finish`, {
+    method: 'POST',
+    body: JSON.stringify({ force }),
+  });
+};
+
+// --- СУДЬЯ ---
+
+export const getJudgeScoringCompetitions = async () => {
+  return apiRequest('/judge/scoring-competitions', { method: 'GET' });
+};
+
+export const getJudgeResults = async (tournamentId) => {
+  return apiRequest(`/judge/tournaments/${tournamentId}/results`, { method: 'GET' });
+};
+
+/**
+ * @param {Array<{participantId: number, result: string}>} results
+ */
+export const saveJudgeResults = async (tournamentId, results) => {
+  return apiRequest(`/judge/tournaments/${tournamentId}/results`, {
+    method: 'PUT',
+    body: JSON.stringify({ results }),
+  });
+};

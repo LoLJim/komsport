@@ -6,6 +6,7 @@ import {
 } from '../api';
 import { useToast } from '../context/ToastContext';
 import { formatDate, getApplicationStatusColor, describeCategory } from '../utils/eventUtils';
+import CompetitionControl from './CompetitionControl';
 
 const emptyCategory = { name: '', gender: '', ageFrom: '', ageTo: '', weightFrom: '', weightTo: '', disability: '' };
 const DISABILITY_OPTIONS = ['I группа', 'II группа', 'III группа'];
@@ -18,6 +19,7 @@ export default function TournamentApplications({ tournamentId, onBack, onChanged
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('Все');
   const [categoryForm, setCategoryForm] = useState(emptyCategory);
+  const [version, setVersion] = useState(0); // меняется после каждого действия — обновляет блок зачета
 
   // showToast намеренно не в зависимостях: иначе при каждом уведомлении данные загружались бы заново
   const load = useCallback(async () => {
@@ -38,6 +40,7 @@ export default function TournamentApplications({ tournamentId, onBack, onChanged
       const result = await action();
       showToast(successText || result?.message || 'Готово', 'success');
       await load();
+      setVersion(v => v + 1);
       if (onChanged) onChanged();
     } catch (err) {
       showToast('Ошибка: ' + err.message, 'error');
@@ -95,6 +98,8 @@ export default function TournamentApplications({ tournamentId, onBack, onChanged
         <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-600">{data.tournament.format}</span>
         <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-600">{data.tournament.status}</span>
       </div>
+      
+      <CompetitionControl tournamentId={tournamentId} refreshKey={version} onChanged={onChanged} />
 
       {/* --- КАТЕГОРИИ (только для индивидуальных соревнований) --- */}
       {!isTeam && (
