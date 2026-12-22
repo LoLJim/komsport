@@ -1044,13 +1044,6 @@ router.get('/user-role/:userId', requireSelfOrAdmin, async (req, res) => {
     }
 });
 
-// Название стороны матча: команда (футбол) или участник (бокс, шахматы)
-const matchSideName = (team, participant, fallback) => {
-    if (team) return team.Название;
-    if (participant?.Пользователь) return `${participant.Пользователь.Фамилия} ${participant.Пользователь.Имя}`;
-    return fallback;
-};
-
 router.get('/judge/:judgeId/matches', async (req, res) => {
     try {
         const ownJudgeId = await getCurrentJudgeId(req.user);
