@@ -2593,62 +2593,21 @@ router.get('/me/teams', requireAuth, async (req, res) => {
         const teamIds = await getManagedTeamIds(req.user);
         if (!teamIds.length) return res.json([]);
 
-        const [teams, counts, trainer] = await Promise.all([
-            Команда.findAll({
-                where: { id_Команды: teamIds },
-                include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
-                order: [['Название', 'ASC']]
-            }),
-            countTeamMembers(teamIds),
-            req.user.Роль === 'Тренер' ? getTrainer(req.user) : null
-        ]);
-
+        const teams = await Команда.findAll({
+            where: { id_Команды: teamIds },
+            include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
+            order: [['Название', 'ASC']]
+        });
         res.json(teams.map(t => ({
             id: t.id_Команды,
             name: t.Название,
-            description: t.Описание || '',
             sportId: t.id_Вида_Спорта,
-            sport: t.Вид_спорта?.Название_вида || null,
-            membersCount: counts[t.id_Команды] || 0,
-            myRole: trainer && t.id_Тренера === trainer.id_Тренера ? 'Тренер' : 'Капитан'
+            sport: t.Вид_спорта?.Название_вида || null
         })));
     } catch (error) {
         sendError(res, error);
     }
 });
-
-
-router.get('/me/teams', requireAuth, async (req, res) => {
-    //  #swagger.tags = ['Teams']
-    //  #swagger.summary = 'Команды, которыми я управляю (тренер или капитан)'
-    try {
-        const teamIds = await getManagedTeamIds(req.user);
-        if (!teamIds.length) return res.json([]);
-
-        const [teams, counts, trainer] = await Promise.all([
-            Команда.findAll({
-                where: { id_Команды: teamIds },
-                include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
-                order: [['Название', 'ASC']]
-            }),
-            countTeamMembers(teamIds),
-            req.user.Роль === 'Тренер' ? getTrainer(req.user) : null
-        ]);
-
-        res.json(teams.map(t => ({
-            id: t.id_Команды,
-            name: t.Название,
-            description: t.Описание || '',
-            sportId: t.id_Вида_Спорта,
-            sport: t.Вид_спорта?.Название_вида || null,
-            membersCount: counts[t.id_Команды] || 0,
-            myRole: trainer && t.id_Тренера === trainer.id_Тренера ? 'Тренер' : 'Капитан'
-        })));
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
 
 router.get('/user/:userId/role-info', requireSelfOrAdmin, async (req, res) => {
         try {
