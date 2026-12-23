@@ -2850,6 +2850,31 @@ router.put('/admin/users/:id/status', async (req, res) => {
     }
 });
 
+router.put('/admin/users/:id/make-judge', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Назначить пользователя судьей'
+    try {
+        const user = await Пользователь.findByPk(req.params.id);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+        if (user.Роль === 'Судья') return res.status(400).json({ error: 'Пользователь уже судья' });
+        if (user.Роль === 'Администратор') return res.status(400).json({ error: 'Администратора нельзя сделать судьей' });
+
+        const sportId = req.body.sportId ? Number(req.body.sportId) : null;
+        await sequelize.transaction(async (t) => {
+            await user.update({ Роль: 'Судья' }, { transaction: t });
+            await Судья.findOrCreate({
+                where: { id_Пользователя: user.id_Пользователя },
+                defaults: { id_Вида_Спорта: sportId, Категория_судьи: req.body.category || null },
+                transaction: t
+            });
+        });
+        res.json({ message: `${user.Фамилия} ${user.Имя} назначен судьей` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
 router.put('/admin/users/:id/rank', async (req, res) => {
     //  #swagger.tags = ['Admin']
     //  #swagger.summary = 'Изменить спортивный разряд участника'

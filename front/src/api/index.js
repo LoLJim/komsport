@@ -414,6 +414,17 @@ export const updateUserRank = async (userId, rank) => {
   });
 };
 
+/**
+ * Назначить пользователя судьей
+ * @param {Object} data - { sportId?: number, category?: string }
+ */
+export const makeJudge = async (userId, data = {}) => {
+  return apiRequest(`/admin/users/${userId}/make-judge`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
 
 // =====================================================================
 // 8. ЗАЧЕТ, СЕТКА, РЕЗУЛЬТАТЫ
