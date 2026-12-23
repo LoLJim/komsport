@@ -7,7 +7,8 @@ import CabinetMobileNav from '../components/CabinetMobileNav';
 import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol, controlMatchTimer } from '../api';
 import MatchTimer from '../components/MatchTimer';
 import { useConfirm } from '../context/ConfirmContext';
-
+import { formatDate } from '../utils/eventUtils';
+import { formatScore } from '../components/Bracket';
 
 
 export default function JudgePanel() {
@@ -364,7 +365,7 @@ export default function JudgePanel() {
                       <div key={match.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-start mb-4">
                           <div className="flex items-center gap-3">
-                            <span className="text-sm font-bold text-gray-900 bg-gray-100 px-2 py-1 rounded">{match.time}</span>
+                            <span className="text-sm font-bold text-gray-900 bg-gray-100 px-2 py-1 rounded">{formatDate(match.date)}, {match.time}</span>
                             {match.status === 'Идет' && <span className="px-2 py-0.5 text-xs font-medium text-orange-600 bg-orange-50 rounded">Идет</span>}
                             <span className="text-sm text-gray-500">{match.location}</span>
                           </div>
@@ -373,17 +374,23 @@ export default function JudgePanel() {
                         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 mb-4">
                           <div className="text-right">
                             <p className="font-bold text-gray-900">{match.homeTeam}</p>
-                            <p className="text-xs text-gray-500">Домашняя</p>
+                            <p className="text-xs text-gray-500">{match.resultType === 'Очки' ? 'Белые' : 'Домашняя'}</p>
                           </div>
                           <div className="text-gray-400 font-medium text-sm">vs</div>
                           <div className="text-left">
                             <p className="font-bold text-gray-900">{match.awayTeam}</p>
-                            <p className="text-xs text-gray-500">Гостевая</p>
+                            <p className="text-xs text-gray-500">{match.resultType === 'Очки' ? 'Черные' : 'Гостевая'}</p>
                           </div>
                         </div>
                         <div className="flex justify-between items-center pt-4 border-t border-gray-100">
                           <p className="text-sm text-gray-500">
-                            {isSelected ? 'Матч выбран для протокола' : 'Матч ожидает открытия'}
+                            {isSelected
+                              ? 'Матч выбран для протокола'
+                              : match.status === 'Завершен'
+                                ? <>Завершен • <span className="font-bold text-gray-900">{formatScore(match.homeScore)} : {formatScore(match.awayScore)}</span></>
+                                : match.status === 'Идет'
+                                  ? 'Матч идет'
+                                  : 'Матч ожидает начала'}
                           </p>
                           <button 
                             onClick={() => handleSelectMatch(match)}
