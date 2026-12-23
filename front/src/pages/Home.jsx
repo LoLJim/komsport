@@ -33,7 +33,7 @@ export default function Home() {
     <div className="min-h-screen bg-gray-50 font-sans">
       <section className="relative bg-gray-900 text-white overflow-hidden">
         <div className="absolute inset-0 bg-black/50 z-10"></div>
-        <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1518609878373-06d740f60d8b?q=80&w=2070&auto=format&fit=crop')] bg-cover bg-center"></div>
+        <div className="absolute inset-0 bg-[url('/images/hero.jpg')] bg-cover bg-center"></div>
         <div className="relative z-20 max-w-7xl mx-auto px-8 py-24 md:py-32 flex flex-col items-start">
           <h1 className="text-4xl md:text-6xl font-bold mb-4 max-w-2xl leading-tight">Кубок города по футболу 2026</h1>
           <p className="text-lg md:text-xl text-gray-200 mb-8 max-w-xl">Присоединяйтесь к главному спортивному событию года.</p>
