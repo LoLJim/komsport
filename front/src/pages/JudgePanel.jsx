@@ -460,7 +460,6 @@ export default function JudgePanel() {
 
 
                     <div className="mb-6">
-                      <p className="text-sm text-gray-500 mb-2">Таймер</p>
                       {selectedMatch.resultType !== 'Очки' && (
                       <div className="mb-6">
                         <p className="text-sm text-gray-500 mb-2">Таймер</p>
