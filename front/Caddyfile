@@ -1,0 +1,33 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Фото до 5 МБ + запас на служебные данные формы
+	request_body {
+		max_size 6MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# images.unsplash.com — фон баннера на главной; blob: — предпросмотр загружаемых фото
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://images.unsplash.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	handle {
+		root * /srv
+		# Файлы сборки с хешем в имени можно кэшировать надолго
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		# Маршруты React: любой неизвестный путь отдает index.html
+		try_files {path} /index.html
+		file_server
+	}
+}

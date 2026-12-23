@@ -1,83 +1,81 @@
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: sports_postgres
+    restart: always
     environment:
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: adminpassword
-      POSTGRES_DB: sports_db
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./back/init_db:/docker-entrypoint-initdb.d
-    networks:
-      - sports_network
-
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: sports_pgadmin
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: adminpassword
+    # Доступ только с самого сервера (например, через SSH-туннель для pgAdmin)
     ports:
-      - "5050:80"
-    depends_on:
-      - postgres
-    networks:
-      - sports_network
-
-  mailpit:
-    image: axllent/mailpit
-    container_name: sports_mailpit
-    ports:
-      - "8025:8025"   # веб-интерфейс
-      - "1025:1025"   # SMTP-сервер для бэкенда
-    networks:
-      - sports_network
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   backend:
     build:
       context: ./back
       dockerfile: Dockerfile
-    container_name: sports_backend
-    ports:
-      - "3000:3000"
-    environment:
-      - DB_HOST=postgres
-      - DB_USER=admin
-      - DB_PASSWORD=adminpassword
-      - DB_NAME=sports_db
-      - PORT=3000
-      - SMTP_HOST=mailpit
-      - SMTP_PORT=1025
-      - MAIL_FROM=Комспорт <no-reply@komsport.local>
-      - APP_URL=http://localhost:8080
-      - SESSION_SECRET=замените-на-длинную-случайную-строку
-    depends_on:
-      - postgres
     restart: always
-    volumes: 
-    - uploads_data:/app/uploads
-    networks:
-      - sports_network
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DB_HOST=postgres
+      - DB_USER=${POSTGRES_USER}
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_NAME=${POSTGRES_DB}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - COOKIE_SECURE=true
+      - TRUST_PROXY=1
+      - APP_URL=https://${DOMAIN}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASS=${SMTP_PASS}
+      - MAIL_FROM=${MAIL_FROM}
+      - REPORT_TZ=${REPORT_TZ}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - ADMIN_FIRST_NAME=${ADMIN_FIRST_NAME}
+      - ADMIN_LAST_NAME=${ADMIN_LAST_NAME}
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   frontend:
     build:
       context: ./front
       dockerfile: Dockerfile
-    container_name: sports_frontend
+    restart: always
+    environment:
+      - DOMAIN=${DOMAIN}
     ports:
-      - "8080:80"
+      - "80:80"       # нужен для получения сертификата и перенаправления на HTTPS
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - caddy_data:/data     # сертификаты (не удалять!)
+      - caddy_config:/config
     depends_on:
-      - backend
-    networks:
-      - sports_network
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
   uploads_data:
-
-networks:
-  sports_network:
-    driver: bridge
+  caddy_data:
+  caddy_config:

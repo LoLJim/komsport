@@ -6,11 +6,9 @@ RUN npm install
 COPY . .
 RUN npm run build
 
-# --- Этап 2: Раздача статики ---
-FROM nginx:alpine
+# --- Этап 2: Раздача статики, HTTPS и прокси /api (Caddy) ---
+FROM caddy:2-alpine
 # Копируем собранные файлы из первого этапа
-COPY --from=builder /app/dist /usr/share/nginx/html
-# Копируем конфиг Nginx (создадим ниже)
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+COPY --from=builder /app/dist /srv
+# Конфиг Caddy: сертификат, заголовки безопасности, проксирование на backend
+COPY Caddyfile /etc/caddy/Caddyfile
