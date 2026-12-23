@@ -4,6 +4,7 @@
 // =====================================================================
 
 // Сегодняшняя дата в формате YYYY-MM-DD (по местному времени, а не UTC)
+import { uploadUrl } from './uploadUtils';
 const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -56,7 +57,8 @@ export const formatEvent = (e) => {
     categories: categories.map(c => c.Название),
     inclusive: categories.some(c => c.Группа_инвалидности),
     judgeId: e.id_Судьи,
-    image: ''
+    imagePath: e.Изображение || null,
+    image: uploadUrl(e.Изображение)
   };
 };
 

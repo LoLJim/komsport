@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getPlayerDetails } from '../api';
+import Avatar from '../components/Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
+
 
 export default function PlayerPage() {
   const { id } = useParams();
@@ -42,10 +45,7 @@ export default function PlayerPage() {
 
         {/* Шапка профиля игрока */}
         <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm mb-6 flex flex-col md:flex-row items-start md:items-center gap-6">
-          <div className="w-24 h-24 bg-gray-200 rounded-xl flex items-center justify-center text-gray-400">
-            <span className="text-4xl">👤</span>
-          </div>
-          
+          <Avatar src={uploadUrl(player.photo)} name={player.name} size="xl" rounded="lg" />
           <div className="flex-1">
             <div className="flex items-center gap-3 mb-2">
               <h1 className="text-2xl font-bold text-gray-900">{player.name}</h1>

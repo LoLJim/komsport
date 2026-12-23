@@ -554,3 +554,34 @@ export const controlMatchTimer = async (matchId, action) => {
     body: JSON.stringify({ action }),
   });
 };
+
+
+// =====================================================================
+// 10. ИЗОБРАЖЕНИЯ
+// =====================================================================
+
+const imageForm = (file) => {
+  const form = new FormData();
+  form.append('image', file);
+  return form;
+};
+
+/**
+ * Загрузить фото профиля
+ * @returns {Promise<Object>} { message, avatar } — путь к файлу
+ */
+export const uploadAvatar = async (file) => {
+  return apiRequest('/me/avatar', { method: 'PUT', body: imageForm(file) });
+};
+
+export const deleteAvatar = async () => {
+  return apiRequest('/me/avatar', { method: 'DELETE' });
+};
+
+export const uploadTournamentImage = async (tournamentId, file) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/image`, { method: 'PUT', body: imageForm(file) });
+};
+
+export const deleteTournamentImage = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/image`, { method: 'DELETE' });
+};

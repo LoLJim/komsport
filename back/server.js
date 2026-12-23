@@ -1,4 +1,5 @@
 const express = require('express');
+const { UPLOAD_ROOT } = require('./upload');
 const cors = require('cors');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
@@ -47,6 +48,12 @@ app.use(session({
     }
 }));
 
+
+// Загруженные изображения. nosniff — браузер не будет пытаться выполнить файл как скрипт
+app.use('/api/uploads', express.static(UPLOAD_ROOT, {
+    maxAge: '7d',
+    setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff')
+}));
 // Маршруты
 app.use('/api', apiRoutes);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));

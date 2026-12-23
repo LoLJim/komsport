@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getMe, logoutUser } from '../api'; // <-- Импортируем методы API
 import { getHomeByRole } from '../utils/authUtils';
+import Avatar from './Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
 
 
 export default function Header() {
@@ -29,6 +31,14 @@ export default function Header() {
 
     checkAuth();
   }, [location.pathname]); // <-- ВАЖНО: проверяем сессию при каждом переходе по страницам
+
+  // Обновляем шапку после смены фото или имени в кабинете
+  useEffect(() => {
+    const refresh = () => getMe().then(setUser).catch(() => {});
+    window.addEventListener('profile-updated', refresh);
+    return () => window.removeEventListener('profile-updated', refresh);
+  }, []);
+
 
   // Обработчик выхода
   const handleLogout = async () => {
@@ -105,9 +115,7 @@ export default function Header() {
                 to={getProfileLink()} 
                 className="text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors flex items-center gap-2"
               >
-                <div className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold">
-                  {user.Имя?.[0]}{user.Фамилия?.[0]}
-                </div>
+               <Avatar src={uploadUrl(user.Аватар)} name={`${user.Имя} ${user.Фамилия}`} size="sm" />
                 <span className="hidden sm:block">Привет, {user.Имя}!</span>
               </Link>
               

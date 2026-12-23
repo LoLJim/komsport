@@ -4,6 +4,7 @@ const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./mailer');
 const { loadSetup, sideKeys, matchOutcome, parseResultValue, placeIntoNext, generateBracket, recalculate } = require('./scoring');
+const { singleImage, removeImage, replaceImage, clearImage } = require('./upload');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 
 const router = express.Router();
@@ -780,6 +781,35 @@ router.put('/me/password', requireAuth, async (req, res) => {
     }
 });
 
+// =====================================================================
+// 1.2. ФОТО ПРОФИЛЯ
+// =====================================================================
+
+router.put('/me/avatar', requireAuth, singleImage, async (req, res) => {
+    //  #swagger.tags = ['Profile']
+    //  #swagger.summary = 'Загрузить фото профиля (multipart, поле image)'
+    try {
+        const user = await Пользователь.findByPk(req.user.id_Пользователя);
+        const avatar = await replaceImage(user, 'Аватар', req.file, 'avatars');
+        res.json({ message: 'Фото профиля обновлено', avatar });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/me/avatar', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Profile']
+    //  #swagger.summary = 'Удалить фото профиля'
+    try {
+        const user = await Пользователь.findByPk(req.user.id_Пользователя);
+        await clearImage(user, 'Аватар');
+        res.json({ message: 'Фото профиля удалено' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
 router.get('/me', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Auth']
     //  #swagger.summary = 'Текущий пользователь'
@@ -943,7 +973,7 @@ router.get('/teams/:teamId/details', async (req, res) => {
                     as: 'Участники',
                     // Роль и дата прихода из связующей таблицы, только действующий состав
                     through: { attributes: ['Роль_в_команде', 'Дата_прихода'], where: ACTIVE_MEMBER },
-                    include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
+                    include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя', 'Аватар'] }]
                 }
             ]
         });
@@ -990,7 +1020,8 @@ router.get('/teams/:teamId/details', async (req, res) => {
             joinedAt: p.Состоит_в_команде?.Дата_прихода || null,
             isCaptain: p.id_Участника === team.id_Капитана,
             number: p.id_Участника, // В БД нет номера игрока, используем ID как заглушку
-            avatar: `${p.Пользователь?.Имя?.[0] || ''}${p.Пользователь?.Фамилия?.[0] || ''}`
+            avatar: `${p.Пользователь?.Имя?.[0] || ''}${p.Пользователь?.Фамилия?.[0] || ''}`,
+            photo: p.Пользователь?.Аватар || null,
         }));
 
         // Кто смотрит страницу: от этого зависят кнопки управления
@@ -1041,7 +1072,7 @@ router.get('/players/:id', async (req, res) => {
             include: [
                 { 
                     model: Пользователь, 
-                    attributes: ['Фамилия', 'Имя', 'Отчество'] 
+                    attributes: ['Фамилия', 'Имя', 'Отчество', 'Аватар'] 
                 },
                 { 
                     model: Команда, 
@@ -1078,6 +1109,7 @@ router.get('/players/:id', async (req, res) => {
         const response = {
             id: player.id_Участника,
             name: `${player.Пользователь?.Фамилия || ''} ${player.Пользователь?.Имя || ''}`.trim(),
+            photo: player.Пользователь?.Аватар || null,
             role: 'Участник',
             age: player.Возраст,
             rank: player.Спортивный_разряд || 'Не указан',
@@ -1296,10 +1328,12 @@ router.delete('/admin/tournaments/:id', async (req, res) => {
     //  #swagger.tags = ['Admin']
     //  #swagger.summary = 'Удалить турнир'
     try {
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
         // Заявки, категории, сетка, матчи, таблицы и победители
         // удаляются каскадно на уровне БД (ON DELETE CASCADE)
-        const deleted = await Соревнование.destroy({ where: { id_Соревнования: req.params.id } });
-        if (!deleted) return res.status(404).json({ error: 'Турнир не найден' });
+        await tournament.destroy();
+        await removeImage(tournament.Изображение);
         res.json({ message: 'Турнир удален' });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -1592,6 +1626,33 @@ router.post('/admin/tournaments/:id/finish', async (req, res) => {
         });
 
         res.json({ message: 'Соревнование завершено, победители определены' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+router.put('/admin/tournaments/:id/image', singleImage, async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Загрузить изображение соревнования (multipart, поле image)'
+    try {
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
+        const image = await replaceImage(tournament, 'Изображение', req.file, 'competitions');
+        res.json({ message: 'Изображение загружено', image });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/tournaments/:id/image', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить изображение соревнования'
+    try {
+        const tournament = await Соревнование.findByPk(req.params.id);
+        if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
+        await clearImage(tournament, 'Изображение');
+        res.json({ message: 'Изображение удалено' });
     } catch (error) {
         sendError(res, error);
     }
@@ -2828,7 +2889,7 @@ router.delete('/admin/users/:id', async (req, res) => {
             // 4. Удаляем самого пользователя
             await user.destroy({ transaction: t });
         });
-
+        await removeImage(user.Аватар);
         res.json({ message: 'Пользователь удален' });
     } catch (error) {
         console.error('ОШИБКА УДАЛЕНИЯ:', error);

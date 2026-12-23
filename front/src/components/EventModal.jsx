@@ -201,6 +201,11 @@ export default function EventModal({ event, onClose, onChanged }) {
         className="bg-white rounded-2xl w-full max-w-2xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
+
+        {event.image && (
+          <img src={event.image} alt={event.title} className="w-full max-h-56 object-cover shrink-0" />
+        )}
+
         {/* ВЕРХНЯЯ ЧАСТЬ (Заголовок) */}
         <div className="p-6 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-2">

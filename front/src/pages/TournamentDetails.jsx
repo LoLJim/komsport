@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { getTournamentById, getStandings, getBracket } from '../api';
 import { BracketNode, MatchCard, formatScore } from '../components/Bracket';
 import { formatDate, getEventStatusColor } from '../utils/eventUtils';
+import { uploadUrl } from '../utils/uploadUtils';
 
 // Все матчи этапа вместе с вложенными этапами
 const collectMatches = (node) => [...node.matches, ...node.children.flatMap(collectMatches)];
@@ -110,6 +111,10 @@ export default function TournamentDetails() {
         </button>
 
         <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm mb-6">
+          {tournament.Изображение && (
+            <img src={uploadUrl(tournament.Изображение)} alt={tournament.Название} className="w-full max-h-64 object-cover rounded-xl mb-4" />
+          )}
+
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <span className={`px-2.5 py-1 rounded-md text-xs font-medium ${getEventStatusColor(tournament.Статус)}`}>{tournament.Статус}</span>
             {standings && <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-gray-100 text-gray-600">{SYSTEM_LABELS[standings.system]}</span>}

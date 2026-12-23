@@ -62,6 +62,8 @@ services:
     restart: always
     networks:
       - sports_network
+    volumes:
+      - uploads_data:/app/uploads   # загруженные изображения переживают пересборку
     develop:
       watch:
         - action: sync
@@ -69,6 +71,7 @@ services:
           target: /app
           ignore:
             - node_modules/
+            - uploads/
         - action: rebuild
           path: ./back/package.json
 
@@ -97,6 +100,7 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:
 
 networks:
   sports_network:

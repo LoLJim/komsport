@@ -57,6 +57,8 @@ services:
     depends_on:
       - postgres
     restart: always
+    volumes: 
+    - uploads_data:/app/uploads
     networks:
       - sports_network
 
@@ -74,6 +76,7 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:
 
 networks:
   sports_network:

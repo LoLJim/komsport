@@ -4,11 +4,13 @@ export const apiRequest = async (endpoint, options = {}) => {
   // Отделяем headers, чтобы ...restOptions не затер Content-Type
   const { headers, ...restOptions } = options;
 
+  const isFormData = restOptions.body instanceof FormData;
+  
   const response = await fetch(`${BASE_URL}${endpoint}`, {
     credentials: 'include', // <--- ВАЖНО: отправляем куки с сессией
     ...restOptions,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...headers,
     },
   });

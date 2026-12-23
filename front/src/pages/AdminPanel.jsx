@@ -4,13 +4,15 @@ import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, 
   updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
-  getSports, getCompetitionTypes, adminVerifyEmail } from '../api';
+  getSports, getCompetitionTypes, adminVerifyEmail, 
+  uploadTournamentImage, deleteTournamentImage } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 import TournamentApplications from '../components/TournamentApplications';
 import CabinetMobileNav from '../components/CabinetMobileNav';
 import AdminTeams from '../components/AdminTeams';
 import { useConfirm } from '../context/ConfirmContext';
+import { validateImageFile, MAX_IMAGE_MB } from '../utils/uploadUtils';
 
 
 
@@ -26,6 +28,8 @@ export default function AdminPanel() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
+  const [imageFile, setImageFile] = useState(null);      // новый файл обложки (еще не загружен)
+  const [imageRemoved, setImageRemoved] = useState(false); // админ нажал «Убрать изображение»
   const [managingTournamentId, setManagingTournamentId] = useState(null); // открыт экран заявок турнира
   
   const [tournaments, setTournaments] = useState([]);
@@ -155,17 +159,30 @@ export default function AdminPanel() {
   };
 
 
-  const openCreateModal = () => { setEditingTournament(null); setImagePreview(null); setIsModalOpen(true); };
-  const openEditModal = (t) => { setEditingTournament(t); setImagePreview(t.image || null); setIsModalOpen(true); };
+  const openCreateModal = () => {
+    setEditingTournament(null); setImagePreview(null); setImageFile(null); setImageRemoved(false); setIsModalOpen(true);
+  };
+  const openEditModal = (t) => {
+    setEditingTournament(t); setImagePreview(t.image || null); setImageFile(null); setImageRemoved(false); setIsModalOpen(true);
+  };
 
   const handleImageUpload = (e) => {
     const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setImagePreview(reader.result);
-      reader.readAsDataURL(file);
-    }
+    e.target.value = '';
+    if (!file) return;
+    const error = validateImageFile(file);
+    if (error) return showToast(error, 'error');
+    setImageFile(file);
+    setImageRemoved(false);
+    setImagePreview(URL.createObjectURL(file)); // локальный предпросмотр до загрузки
   };
+
+  const handleRemoveImage = () => {
+    setImageFile(null);
+    setImagePreview(null);
+    setImageRemoved(true);
+  };
+
 
   // 4. СОХРАНЕНИЕ (ЗАМЕНА ALERT НА TOAST)
   const handleSaveTournament = async (e) => {
@@ -188,21 +205,32 @@ export default function AdminPanel() {
     };
 
     try {
+      let tournamentId = editingTournament?.id;
       if (editingTournament) {
-        await updateTournament(editingTournament.id, tourData);
-        showToast('Турнир обновлен!', 'success');
+        await updateTournament(tournamentId, tourData);
       } else {
-        await createTournament(tourData);
-        showToast('Турнир создан!', 'success');
+        const result = await createTournament(tourData);
+        tournamentId = result.tournament.id_Соревнования;
       }
-      
+
+      // Изображение отдельным запросом: турнир сохранен, даже если картинка не загрузится
+      try {
+        if (imageFile) await uploadTournamentImage(tournamentId, imageFile);
+        else if (imageRemoved && editingTournament?.imagePath) await deleteTournamentImage(tournamentId);
+        showToast(editingTournament ? 'Турнир обновлен!' : 'Турнир создан!', 'success');
+      } catch (imageError) {
+        showToast('Турнир сохранен, но изображение не загрузилось: ' + imageError.message, 'error');
+      }
+
       await fetchAllData();
       setIsModalOpen(false);
       setEditingTournament(null);
       setImagePreview(null);
+      setImageFile(null);
     } catch (err) {
       showToast('Ошибка: ' + err.message, 'error');
     }
+
   };
 
   
@@ -458,6 +486,28 @@ export default function AdminPanel() {
             
             <form onSubmit={handleSaveTournament} className="space-y-4">
               <div><label className="block mb-1 text-sm font-medium text-gray-700">Название</label><input name="title" required type="text" defaultValue={editingTournament?.title || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
+              <div>
+                <label className="block mb-1 text-sm font-medium text-gray-700">Изображение</label>
+                {imagePreview ? (
+                  <div className="relative">
+                    <img src={imagePreview} alt="Обложка" className="w-full aspect-video object-cover rounded-lg border border-gray-200" />
+                    <div className="absolute top-2 right-2 flex gap-2">
+                      <label className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white/90 rounded-lg shadow cursor-pointer hover:bg-white">
+                        Заменить
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} className="hidden" />
+                      </label>
+                      <button type="button" onClick={handleRemoveImage} className="px-3 py-1.5 text-xs font-medium text-red-600 bg-white/90 rounded-lg shadow hover:bg-white">Убрать</button>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center w-full aspect-video border-2 border-dashed border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 text-gray-500">
+                    <span className="text-3xl mb-1">🖼️</span>
+                    <span className="text-sm">Выбрать изображение</span>
+                    <span className="text-xs text-gray-400">JPG, PNG или WebP, до {MAX_IMAGE_MB} МБ, лучше 16:9</span>
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} className="hidden" />
+                  </label>
+                )}
+              </div>
 
               <div><label className="block mb-1 text-sm font-medium text-gray-700">Описание</label><textarea name="description" rows={3} defaultValue={editingTournament?.description || ''} className="w-full px-3 py-2 border rounded-lg resize-none" /></div>
 

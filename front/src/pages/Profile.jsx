@@ -11,11 +11,15 @@ import {
 } from '../api';
 import { calcAge } from '../utils/eventUtils';
 import { useConfirm } from '../context/ConfirmContext';
+import Avatar from '../components/Avatar';
+import AvatarUpload from '../components/AvatarUpload';
+import { uploadUrl } from '../utils/uploadUtils';
+
 
 
 const emptyProfile = {
   firstName: '', lastName: '', role: '', age: '', birthDate: '', disability: '',
-  rank: '', gender: '', height: '', weight: '', avatar: ''
+  rank: '', gender: '', height: '', weight: ''
 };
 
 const menuItems = [
@@ -34,6 +38,7 @@ export default function Profile() {
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState(null); // ID получаем один раз при загрузке
+  const [avatar, setAvatar] = useState(null); // путь к фото профиля из БД
   const [participantId, setParticipantId] = useState(null);
 
   // 1. Основные данные профиля и черновик для формы настроек
@@ -62,11 +67,11 @@ export default function Profile() {
       rank: participant?.Спортивный_разряд || '',
       gender: participant?.Пол || '',
       height: participant?.Рост || '',
-      weight: participant?.Вес || '',
-      avatar: ''
+      weight: participant?.Вес || ''
     };
     // Аватар пока хранится только в браузере — не затираем выбранный
-    setProfileData(prev => ({ ...formatted, avatar: prev.avatar }));
+    setProfileData(formatted);
+    setAvatar(data.Аватар || null);
     setParticipantId(participant?.id_Участника ?? null);
     setMyTeams((participant?.Команды || []).map(t => ({
       id: t.id_Команды,
@@ -175,14 +180,6 @@ export default function Profile() {
     setDraftData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setDraftData(prev => ({ ...prev, avatar: reader.result }));
-      reader.readAsDataURL(file);
-    }
-  };
 
   // СОХРАНЕНИЕ НАСТРОЕК
   const handleSaveSettings = async (e) => {
@@ -235,7 +232,6 @@ export default function Profile() {
   );
 
   const fullName = `${profileData.firstName} ${profileData.lastName}`.trim();
-  const initials = `${profileData.firstName?.[0] || ''}${profileData.lastName?.[0] || ''}`.toUpperCase();
   const notSet = (text = 'Не указан') => <span className="text-gray-400 font-normal">{text}</span>;
   const inputClass = 'w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500';
 
@@ -270,11 +266,7 @@ export default function Profile() {
 
           <div className="p-6">
             <div className="flex items-center gap-3 mb-6">
-              {profileData.avatar ? (
-                <img src={profileData.avatar} alt="Avatar" className="w-12 h-12 object-cover rounded-full border border-gray-200" />
-              ) : (
-                <div className="flex items-center justify-center w-12 h-12 text-lg font-bold text-blue-600 bg-blue-100 rounded-full">{initials}</div>
-              )}
+              <Avatar src={uploadUrl(avatar)} name={fullName} size="lg" />
               <div>
                 <h3 className="font-semibold text-gray-900">{fullName || 'Без имени'}</h3>
                 <p className="text-xs text-gray-500">{profileData.role}</p>
@@ -320,12 +312,7 @@ export default function Profile() {
               <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-gray-900 mb-4">Профиль участника</h2>
                 <div className="flex flex-col md:flex-row gap-6 items-start">
-                  {profileData.avatar ? (
-                    <img src={profileData.avatar} alt="Avatar" className="w-24 h-24 object-cover rounded-lg border border-gray-200" />
-                  ) : (
-                    <div className="w-24 h-24 bg-gray-200 rounded-lg flex items-center justify-center text-gray-400"><span className="text-3xl">👤</span></div>
-                  )}
-                  
+                  <Avatar src={uploadUrl(avatar)} name={fullName} size="xl" rounded="lg" />
                   <div className="flex-1">
                     <h3 className="text-xl font-bold text-gray-900 mb-6">{fullName || 'Имя не указано'}</h3>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-6 text-sm">
@@ -460,21 +447,7 @@ export default function Profile() {
               <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
                 <h2 className="text-lg font-semibold text-gray-900 mb-6">Настройки профиля</h2>
                 <form onSubmit={handleSaveSettings} className="space-y-5 max-w-lg">
-                  <div>
-                    <label className="block mb-2 text-sm font-medium text-gray-700">Фотография профиля</label>
-                    <div className="flex items-center gap-4">
-                      {draftData.avatar ? (
-                        <img src={draftData.avatar} alt="Preview" className="w-16 h-16 object-cover rounded-full border border-gray-200" />
-                      ) : (
-                        <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center text-gray-400 border border-gray-200">👤</div>
-                      )}
-                      <label className="cursor-pointer px-4 py-2 bg-white border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
-                        Выбрать фото
-                        <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                      </label>
-                    </div>
-                  </div>
-
+                  <AvatarUpload value={avatar} name={fullName} onChange={setAvatar} />
                   <hr className="border-gray-100" />
 
                   <div className="grid grid-cols-2 gap-4">

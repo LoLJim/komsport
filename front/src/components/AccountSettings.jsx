@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getMe, updateProfile } from '../api'; // <-- Импорт API
 import ChangePassword from './ChangePassword';
+import AvatarUpload from './AvatarUpload';
 
 export default function AccountSettings({ role, onSave }) {
   const [userId, setUserId] = useState(null);
@@ -10,6 +11,7 @@ export default function AccountSettings({ role, onSave }) {
   const [saving, setSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [error, setError] = useState(null);
+  const [avatar, setAvatar] = useState(null);
 
   // Загружаем данные из БД при монтировании
   useEffect(() => {
@@ -19,6 +21,7 @@ export default function AccountSettings({ role, onSave }) {
         setUserId(me.id_Пользователя);
         setFirstName(me.Имя || '');
         setLastName(me.Фамилия || '');
+        setAvatar(me.Аватар || null);
       } catch (err) {
         console.error('Ошибка загрузки данных:', err);
         // Не подставляем вымышленные данные — родительская панель сама отправит на вход при 401
@@ -78,6 +81,7 @@ export default function AccountSettings({ role, onSave }) {
         )}
 
         <form onSubmit={handleSave} className="space-y-4">
+          <AvatarUpload value={avatar} name={`${firstName} ${lastName}`} onChange={setAvatar} />
           <div>
             <label className="block mb-1.5 text-sm font-medium text-gray-700">Имя</label>
             <input 

@@ -5,6 +5,9 @@ import TeamManager from '../components/TeamManager';
 import { useToast } from '../context/ToastContext';
 import { formatDate } from '../utils/eventUtils';
 import { useConfirm } from '../context/ConfirmContext';
+import Avatar from '../components/Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
+
 
 export default function TeamPage() {
   const { id } = useParams();
@@ -154,7 +157,7 @@ export default function TeamPage() {
                 {teamDetails.players.map((p) => (
                   <tr key={p.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50">
                     <td className="py-3 flex items-center gap-3">
-                      <div className="w-10 h-10 bg-gray-200 text-gray-600 rounded-full flex items-center justify-center font-bold text-sm">{p.avatar}</div>
+                      <Avatar src={uploadUrl(p.photo)} name={p.name} size="md" />
                       <Link to={`/player/${p.id}`} className="font-medium text-blue-600 hover:underline">{p.name}</Link>
                       {p.isCaptain && <span className="px-1.5 py-0.5 text-[10px] font-bold text-yellow-700 bg-yellow-100 rounded">Капитан</span>}
                     </td>
