@@ -451,3 +451,71 @@ export const saveJudgeResults = async (tournamentId, results) => {
     body: JSON.stringify({ results }),
   });
 };
+
+
+// =====================================================================
+// 9. КОМАНДЫ, СОСТАВ, ПРИГЛАШЕНИЯ
+// =====================================================================
+
+/**
+ * Создать команду (тренер)
+ * @param {Object} data - { name, sportId, description }
+ */
+export const createTeam = async (data) => {
+  return apiRequest('/teams', { method: 'POST', body: JSON.stringify(data) });
+};
+
+/**
+ * Изменить команду
+ * @param {Object} data - { name?, description?, captainId? } (капитана меняет только тренер)
+ */
+export const updateTeam = async (teamId, data) => {
+  return apiRequest(`/teams/${teamId}`, { method: 'PUT', body: JSON.stringify(data) });
+};
+
+export const updateTeamMember = async (teamId, participantId, role) => {
+  return apiRequest(`/teams/${teamId}/members/${participantId}`, { method: 'PUT', body: JSON.stringify({ role }) });
+};
+
+/**
+ * Исключить игрока или покинуть команду (если participantId — свой)
+ */
+export const removeTeamMember = async (teamId, participantId, reason = '') => {
+  return apiRequest(`/teams/${teamId}/members/${participantId}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
+};
+
+export const inviteToTeam = async (teamId, email) => {
+  return apiRequest(`/teams/${teamId}/invitations`, { method: 'POST', body: JSON.stringify({ email }) });
+};
+
+export const requestToJoinTeam = async (teamId) => {
+  return apiRequest(`/teams/${teamId}/join-requests`, { method: 'POST' });
+};
+
+/**
+ * Приглашения и запросы: { incoming: [...], outgoing: [...] }
+ */
+export const getMyInvitations = async () => {
+  return apiRequest('/me/invitations', { method: 'GET' });
+};
+
+export const respondToInvitation = async (invitationId, accept) => {
+  return apiRequest(`/invitations/${invitationId}`, { method: 'PUT', body: JSON.stringify({ accept }) });
+};
+
+export const cancelInvitation = async (invitationId) => {
+  return apiRequest(`/invitations/${invitationId}`, { method: 'DELETE' });
+};
+
+// --- ПРОФИЛЬ ТРЕНЕРА ---
+
+export const getCoachProfile = async () => {
+  return apiRequest('/me/coach', { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { organization, experience, sportId }
+ */
+export const updateCoachProfile = async (data) => {
+  return apiRequest('/me/coach', { method: 'PUT', body: JSON.stringify(data) });
+};

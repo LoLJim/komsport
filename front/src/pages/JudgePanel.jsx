@@ -4,6 +4,7 @@ import AccountSettings from '../components/AccountSettings';
 import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol } from '../api';
 import { useToast } from '../context/ToastContext';
 import JudgeResults from '../components/JudgeResults';
+import CabinetMobileNav from '../components/CabinetMobileNav';
 
 
 export default function JudgePanel() {
@@ -213,6 +214,14 @@ export default function JudgePanel() {
     );
   };
 
+  const menuItems = [
+    { id: 'matches', label: 'Мои матчи', icon: '⚖️' },
+    { id: 'calendar', label: 'Календарь', icon: '📅' },
+    { id: 'results', label: 'Зачет', icon: '🏁' },
+    { id: 'settings', label: 'Настройки', icon: '⚙️' },
+  ];
+
+
   if (loading) return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка расписания...</div>;
 
   return (
@@ -262,6 +271,12 @@ export default function JudgePanel() {
 
       <main className="flex-1 p-8">
         <div className="max-w-7xl mx-auto">
+          <CabinetMobileNav
+            items={menuItems}
+            activeId={activeTab}
+            onSelect={(id) => { setActiveTab(id); setSelectedMatch(null); }}
+            onLogout={handleLogout}
+          />
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-1">

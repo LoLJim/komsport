@@ -26,6 +26,7 @@ const {
     Победители_среди_команд,
     Судья,
     Состоит_в_команде,
+    Приглашение,
     Тренер,
     Вид_спорта,
     Шаблон_Таблиц
@@ -402,6 +403,78 @@ const teamPlacements = async (teamIds) => {
 
 const placementFields = (p) => ({ place: p?.place ?? null, placeTotal: p?.total ?? null, result: p?.result ?? null });
 
+
+// --- Команды и приглашения ---
+
+// Пользователь из сессии для публичных маршрутов (null — гость или заблокирован)
+const getSessionUser = async (req) => {
+    if (!req.session?.userId) return null;
+    const user = await Пользователь.findByPk(req.session.userId, { attributes: { exclude: ['Пароль'] } });
+    return user && user.Статус_пользователя === 'Активен' ? user : null;
+};
+
+const getTrainer = (user) => Тренер.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+const getParticipant = (user) => Участник.findOne({ where: { id_Пользователя: user.id_Пользователя } });
+
+// Управлять командой могут администратор, тренер команды и ее капитан
+const canManageTeam = async (user, teamId) => {
+    if (!user) return false;
+    if (user.Роль === 'Администратор') return true;
+    return (await getManagedTeamIds(user)).includes(Number(teamId));
+};
+
+// Капитана назначает только тренер команды (или администратор)
+const isTeamTrainer = async (user, team) => {
+    if (!user) return false;
+    if (user.Роль === 'Администратор') return true;
+    if (user.Роль !== 'Тренер') return false;
+    const trainer = await getTrainer(user);
+    return Boolean(trainer && team.id_Тренера === trainer.id_Тренера);
+};
+
+// Действующий игрок — без даты ухода
+const ACTIVE_MEMBER = { Дата_ухода: null };
+
+const isActiveMember = async (teamId, participantId, transaction) => Boolean(await Состоит_в_команде.findOne({
+    where: { id_Команды: teamId, id_Участника: participantId, ...ACTIVE_MEMBER },
+    transaction
+}));
+
+// Добавляет игрока в команду. Если он уже играл в ней раньше — восстанавливает запись
+const addTeamMember = async (teamId, participantId, transaction) => {
+    const fields = { Роль_в_команде: 'Игрок', Дата_прихода: todayISO(), Дата_ухода: null, Причина_ухода: null };
+    const existing = await Состоит_в_команде.findOne({ where: { id_Команды: teamId, id_Участника: participantId }, transaction });
+    if (existing) await existing.update(fields, { transaction });
+    else await Состоит_в_команде.create({ id_Команды: teamId, id_Участника: participantId, ...fields }, { transaction });
+};
+
+// Проверка названия команды: непустое и уникальное без учета регистра
+const validateTeamName = async (rawName, exceptTeamId = null) => {
+    const name = String(rawName || '').trim();
+    if (!name) throw httpError(400, 'Укажите название команды');
+    if (name.length > 100) throw httpError(400, 'Название не длиннее 100 символов');
+    const conditions = [sequelize.where(sequelize.fn('lower', sequelize.col('Название')), name.toLowerCase())];
+    if (exceptTeamId) conditions.push({ id_Команды: { [Op.ne]: exceptTeamId } });
+    if (await Команда.findOne({ where: { [Op.and]: conditions } })) throw httpError(409, 'Команда с таким названием уже существует');
+    return name;
+};
+
+const INVITATION_INCLUDE = [
+    { model: Команда, attributes: ['id_Команды', 'Название'] },
+    participantWithUser()
+];
+
+const formatInvitation = (inv, direction) => ({
+    id: inv.id_Приглашения,
+    type: inv.Тип,
+    direction, // incoming — ждет моего решения, outgoing — отправлено мной
+    teamId: inv.id_Команды,
+    teamName: inv.Команда?.Название || 'Команда',
+    participantId: inv.id_Участника,
+    participantName: matchSideName(null, inv.Участник, 'Участник'),
+    createdAt: inv.Дата_создания
+});
+
 // =====================================================================
 // ЗАЩИТА ГРУПП МАРШРУТОВ (должна стоять ДО объявления самих маршрутов)
 // =====================================================================
@@ -771,14 +844,15 @@ router.get('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
             include: [
                 {
                     model: Участник,
-                    attributes: ['Возраст', 'Дата_рождения', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол', 'Группа_инвалидности'],
+                    attributes: ['id_Участника', 'Возраст', 'Дата_рождения', 'Спортивный_разряд', 'Вес', 'Рост', 'Пол', 'Группа_инвалидности'],
                     include: [{
                         model: Команда,
                         as: 'Команды',
-                        attributes: ['id_Команды', 'Название'], // ID нужен для ссылки на страницу команды
-                        through: { attributes: [] } // Скрываем поля связующей таблицы
+                        attributes: ['id_Команды', 'Название', 'id_Капитана'], // капитан — для кнопок управления
+                        through: { attributes: [], where: ACTIVE_MEMBER } // только действующий состав
                     }]
                 }
+
             ]
         });
         if (!profile) return res.status(404).json({ error: 'Профиль не найден' });
@@ -817,9 +891,11 @@ router.get('/teams/:teamId', async (req, res) => {
 });
 
 
+
 router.get('/teams/:teamId/details', async (req, res) => {
     //  #swagger.tags = ['Teams']
     //  #swagger.summary = 'Детальная информация о команде'
+    //  #swagger.description = 'Состав, тренер, история матчей и права текущего пользователя.'
     try {
         const team = await Команда.findByPk(req.params.teamId, {
             include: [
@@ -831,7 +907,8 @@ router.get('/teams/:teamId/details', async (req, res) => {
                 {
                     model: Участник,
                     as: 'Участники',
-                    through: { attributes: ['Роль_в_команде'] }, // Достаем роль из связующей таблицы
+                    // Роль и дата прихода из связующей таблицы, только действующий состав
+                    through: { attributes: ['Роль_в_команде', 'Дата_прихода'], where: ACTIVE_MEMBER },
                     include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
                 }
             ]
@@ -840,10 +917,9 @@ router.get('/teams/:teamId/details', async (req, res) => {
         if (!team) {
             return res.status(404).json({ error: 'Команда не найдена' });
         }
-
-        // Форматируем ответ для фронтенда
-        // Последние сыгранные матчи команды
         const teamId = team.id_Команды;
+
+        // Последние сыгранные матчи команды
         const teamMatches = await Матч.findAll({
             where: {
                 Статус: 'Завершен',
@@ -873,31 +949,51 @@ router.get('/teams/:teamId/details', async (req, res) => {
             };
         });
 
-        const response = {
-            id: team.id_Команды,
+        const players = (team.Участники || []).map(p => ({
+            id: p.id_Участника,
+            name: `${p.Пользователь?.Фамилия || ''} ${p.Пользователь?.Имя || ''}`.trim(),
+            role: p.Состоит_в_команде?.Роль_в_команде || 'Игрок',
+            joinedAt: p.Состоит_в_команде?.Дата_прихода || null,
+            isCaptain: p.id_Участника === team.id_Капитана,
+            number: p.id_Участника, // В БД нет номера игрока, используем ID как заглушку
+            avatar: `${p.Пользователь?.Имя?.[0] || ''}${p.Пользователь?.Фамилия?.[0] || ''}`
+        }));
+
+        // Кто смотрит страницу: от этого зависят кнопки управления
+        const viewer = await getSessionUser(req);
+        const viewerParticipant = viewer?.Роль === 'Участник' ? await getParticipant(viewer) : null;
+        const isMember = Boolean(viewerParticipant) && players.some(p => p.id === viewerParticipant.id_Участника);
+        const pending = viewerParticipant && !isMember
+            ? await Приглашение.findOne({ where: { id_Команды: teamId, id_Участника: viewerParticipant.id_Участника, Статус: 'Ожидает' } })
+            : null;
+
+        res.json({
+            id: teamId,
             name: team.Название,
+            description: team.Описание || '',
             sport: team.Вид_спорта?.Название_вида || 'Не указан',
-            subtitle: 'Любительский спортивный клуб.',
+            sportId: team.id_Вида_Спорта,
+            captainId: team.id_Капитана,
             coach: team.Тренер && team.Тренер.Пользователь ? {
                 firstName: team.Тренер.Пользователь.Имя,
                 lastName: team.Тренер.Пользователь.Фамилия,
                 rank: team.Тренер.Спортивная_организация || 'Тренер',
                 experience: team.Тренер.Стаж_лет ? `${team.Тренер.Стаж_лет} лет` : 'не указан'
             } : null,
-            players: team.Участники ? team.Участники.map(p => ({
-                id: p.id_Участника,
-                name: `${p.Пользователь?.Фамилия || ''} ${p.Пользователь?.Имя || ''}`.trim(),
-                role: p.Состоит_в_команде?.Роль_в_команде || 'Игрок',
-                number: p.id_Участника, // В БД нет номера игрока, используем ID как заглушку
-                avatar: `${p.Пользователь?.Имя?.[0] || ''}${p.Пользователь?.Фамилия?.[0] || ''}`
-            })) : [],
-            history
-        };
-
-        res.json(response);
+            players,
+            history,
+            viewer: {
+                canManage: await canManageTeam(viewer, teamId),
+                isTrainer: await isTeamTrainer(viewer, team),
+                isMember,
+                participantId: viewerParticipant?.id_Участника ?? null,
+                canRequestJoin: Boolean(viewerParticipant) && !isMember && !pending,
+                pendingType: pending?.Тип || null
+            }
+        });
     } catch (error) {
         console.error('Ошибка получения деталей команды:', error);
-        res.status(500).json({ error: error.message });
+        sendError(res, error);
     }
 });
 
@@ -916,7 +1012,7 @@ router.get('/players/:id', async (req, res) => {
                 { 
                     model: Команда, 
                     as: 'Команды',
-                    through: { attributes: [] } 
+                    through: { attributes: [], where: ACTIVE_MEMBER } 
                 },
                 { 
                     model: Соревнование, 
@@ -1519,12 +1615,330 @@ router.get('/teams', async (req, res) => {
 });
 
 // =====================================================================
+// 8.1. УПРАВЛЕНИЕ КОМАНДАМИ И ПРИГЛАШЕНИЯ
+// =====================================================================
+
+router.post('/teams', requireRole('Тренер'), async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Создать команду (тренер)'
+    try {
+        const name = await validateTeamName(req.body.name);
+        const trainer = await getTrainer(req.user);
+        if (!trainer) return res.status(400).json({ error: 'Профиль тренера не найден. Обратитесь к администратору.' });
+
+        const sportId = req.body.sportId ? Number(req.body.sportId) : trainer.id_Вида_Спорта;
+        if (sportId && !(await Вид_спорта.findByPk(sportId))) {
+            return res.status(400).json({ error: 'Вид спорта не найден' });
+        }
+
+        const team = await Команда.create({
+            Название: name,
+            Описание: String(req.body.description || '').trim() || null,
+            id_Вида_Спорта: sportId || null,
+            id_Тренера: trainer.id_Тренера
+        });
+        res.status(201).json({ message: 'Команда создана', team: { id: team.id_Команды, name: team.Название } });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/teams/:id', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Изменить команду (название, описание, капитан)'
+    try {
+        const team = await Команда.findByPk(req.params.id);
+        if (!team) return res.status(404).json({ error: 'Команда не найдена' });
+        if (!(await canManageTeam(req.user, team.id_Команды))) {
+            return res.status(403).json({ error: 'Изменять команду могут только ее тренер и капитан' });
+        }
+
+        const updates = {};
+        if (req.body.name !== undefined) updates.Название = await validateTeamName(req.body.name, team.id_Команды);
+        if (req.body.description !== undefined) updates.Описание = String(req.body.description).trim() || null;
+        if (req.body.captainId !== undefined) {
+            if (!(await isTeamTrainer(req.user, team))) {
+                return res.status(403).json({ error: 'Капитана назначает тренер команды' });
+            }
+            const captainId = req.body.captainId ? Number(req.body.captainId) : null;
+            if (captainId && !(await isActiveMember(team.id_Команды, captainId))) {
+                return res.status(400).json({ error: 'Капитаном можно назначить только игрока из текущего состава' });
+            }
+            updates.id_Капитана = captainId;
+        }
+
+        await team.update(updates);
+        res.json({ message: 'Команда обновлена' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/teams/:id/members/:participantId', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Изменить роль игрока в команде'
+    try {
+        if (!(await canManageTeam(req.user, req.params.id))) {
+            return res.status(403).json({ error: 'Изменять состав могут только тренер и капитан' });
+        }
+        const role = String(req.body.role || '').trim();
+        if (!role || role.length > 50) return res.status(400).json({ error: 'Укажите роль (до 50 символов)' });
+
+        const membership = await Состоит_в_команде.findOne({
+            where: { id_Команды: req.params.id, id_Участника: req.params.participantId, ...ACTIVE_MEMBER }
+        });
+        if (!membership) return res.status(404).json({ error: 'Игрок не найден в составе' });
+
+        await membership.update({ Роль_в_команде: role });
+        res.json({ message: 'Роль изменена' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/teams/:id/members/:participantId', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Исключить игрока или покинуть команду'
+    try {
+        const teamId = Number(req.params.id);
+        const participantId = Number(req.params.participantId);
+
+        const own = await getParticipant(req.user);
+        const isSelf = Boolean(own) && own.id_Участника === participantId;
+        if (!isSelf && !(await canManageTeam(req.user, teamId))) {
+            return res.status(403).json({ error: 'Исключать игроков могут только тренер и капитан' });
+        }
+
+        const membership = await Состоит_в_команде.findOne({
+            where: { id_Команды: teamId, id_Участника: participantId, ...ACTIVE_MEMBER }
+        });
+        if (!membership) return res.status(404).json({ error: 'Игрок не найден в составе' });
+
+        await sequelize.transaction(async (t) => {
+            // Запись не удаляем: история выступлений игрока сохраняется
+            await membership.update({
+                Дата_ухода: todayISO(),
+                Причина_ухода: String(req.body?.reason || '').trim() || (isSelf ? 'Покинул команду' : 'Исключен из команды')
+            }, { transaction: t });
+            // Ушедший капитан перестает быть капитаном
+            await Команда.update({ id_Капитана: null }, { where: { id_Команды: teamId, id_Капитана: participantId }, transaction: t });
+        });
+
+        res.json({ message: isSelf ? 'Вы покинули команду' : 'Игрок исключен из команды' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/teams/:id/invitations', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Пригласить участника в команду по email'
+    try {
+        const teamId = Number(req.params.id);
+        if (!(await canManageTeam(req.user, teamId))) {
+            return res.status(403).json({ error: 'Приглашать игроков могут только тренер и капитан' });
+        }
+
+        const user = await Пользователь.findOne({ where: { Email: normalizeEmail(req.body.email) } });
+        const participant = user && user.Роль === 'Участник' && user.Статус_пользователя === 'Активен'
+            ? await getParticipant(user)
+            : null;
+        if (!participant) return res.status(404).json({ error: 'Участник с таким email не найден' });
+
+        if (await isActiveMember(teamId, participant.id_Участника)) {
+            return res.status(409).json({ error: 'Этот игрок уже в команде' });
+        }
+        const pending = await Приглашение.findOne({
+            where: { id_Команды: teamId, id_Участника: participant.id_Участника, Статус: 'Ожидает' }
+        });
+        if (pending) {
+            return res.status(409).json({
+                error: pending.Тип === 'Запрос'
+                    ? 'Игрок уже подал запрос в команду — примите его в разделе «Приглашения»'
+                    : 'Приглашение этому игроку уже отправлено'
+            });
+        }
+
+        await Приглашение.create({ id_Команды: teamId, id_Участника: participant.id_Участника, Тип: 'Приглашение' });
+        res.status(201).json({ message: `Приглашение отправлено: ${user.Фамилия} ${user.Имя}` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/teams/:id/join-requests', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Подать запрос на вступление в команду'
+    try {
+        if (req.user.Роль !== 'Участник') {
+            return res.status(403).json({ error: 'Запрос на вступление может подать только участник' });
+        }
+        const participant = await getParticipant(req.user);
+        if (!participant) return res.status(400).json({ error: 'Профиль участника не найден' });
+
+        const team = await Команда.findByPk(req.params.id);
+        if (!team) return res.status(404).json({ error: 'Команда не найдена' });
+
+        if (await isActiveMember(team.id_Команды, participant.id_Участника)) {
+            return res.status(409).json({ error: 'Вы уже в этой команде' });
+        }
+        const pending = await Приглашение.findOne({
+            where: { id_Команды: team.id_Команды, id_Участника: participant.id_Участника, Статус: 'Ожидает' }
+        });
+        if (pending) {
+            return res.status(409).json({
+                error: pending.Тип === 'Приглашение'
+                    ? 'Вас уже пригласили в эту команду — примите приглашение в профиле'
+                    : 'Запрос уже отправлен'
+            });
+        }
+
+        await Приглашение.create({ id_Команды: team.id_Команды, id_Участника: participant.id_Участника, Тип: 'Запрос' });
+        res.status(201).json({ message: 'Запрос отправлен тренеру команды' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/me/invitations', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Мои приглашения и запросы: входящие и отправленные'
+    try {
+        const pending = { Статус: 'Ожидает' };
+        const order = [['Дата_создания', 'DESC']];
+        const result = { incoming: [], outgoing: [] };
+
+        // Как участник: приглашения мне (входящие) и мои запросы (отправленные)
+        const participant = req.user.Роль === 'Участник' ? await getParticipant(req.user) : null;
+        if (participant) {
+            const mine = await Приглашение.findAll({ where: { ...pending, id_Участника: participant.id_Участника }, include: INVITATION_INCLUDE, order });
+            for (const inv of mine) {
+                if (inv.Тип === 'Приглашение') result.incoming.push(formatInvitation(inv, 'incoming'));
+                else result.outgoing.push(formatInvitation(inv, 'outgoing'));
+            }
+        }
+
+        // Как тренер или капитан: запросы в мои команды (входящие) и мои приглашения (отправленные)
+        const teamIds = await getManagedTeamIds(req.user);
+        if (teamIds.length) {
+            const teamInvitations = await Приглашение.findAll({ where: { ...pending, id_Команды: teamIds }, include: INVITATION_INCLUDE, order });
+            for (const inv of teamInvitations) {
+                if (inv.Тип === 'Запрос') result.incoming.push(formatInvitation(inv, 'incoming'));
+                else result.outgoing.push(formatInvitation(inv, 'outgoing'));
+            }
+        }
+
+        res.json(result);
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/invitations/:id', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Принять или отклонить приглашение / запрос'
+    try {
+        const accept = Boolean(req.body.accept);
+
+        const message = await sequelize.transaction(async (t) => {
+            const inv = await Приглашение.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+            if (!inv || inv.Статус !== 'Ожидает') throw httpError(404, 'Приглашение не найдено или уже обработано');
+
+            // Приглашение принимает сам игрок, запрос — тренер или капитан команды
+            if (inv.Тип === 'Приглашение') {
+                const participant = await getParticipant(req.user);
+                if (!participant || participant.id_Участника !== inv.id_Участника) throw httpError(403, 'Это приглашение адресовано другому игроку');
+            } else if (!(await canManageTeam(req.user, inv.id_Команды))) {
+                throw httpError(403, 'Запросы рассматривают тренер и капитан команды');
+            }
+
+            if (accept) await addTeamMember(inv.id_Команды, inv.id_Участника, t);
+            await inv.update({ Статус: accept ? 'Принято' : 'Отклонено' }, { transaction: t });
+
+            if (!accept) return inv.Тип === 'Приглашение' ? 'Приглашение отклонено' : 'Запрос отклонен';
+            return inv.Тип === 'Приглашение' ? 'Вы вступили в команду' : 'Игрок добавлен в команду';
+        });
+
+        res.json({ message });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/invitations/:id', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Отменить отправленное приглашение / запрос'
+    try {
+        const inv = await Приглашение.findByPk(req.params.id);
+        if (!inv || inv.Статус !== 'Ожидает') return res.status(404).json({ error: 'Приглашение не найдено или уже обработано' });
+
+        // Отменяет тот, кто отправил: приглашение — команда, запрос — игрок
+        if (inv.Тип === 'Приглашение') {
+            if (!(await canManageTeam(req.user, inv.id_Команды))) return res.status(403).json({ error: 'Нет прав' });
+        } else {
+            const participant = await getParticipant(req.user);
+            if (!participant || participant.id_Участника !== inv.id_Участника) return res.status(403).json({ error: 'Нет прав' });
+        }
+
+        await inv.destroy();
+        res.json({ message: inv.Тип === 'Приглашение' ? 'Приглашение отменено' : 'Запрос отменен' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// --- Профиль тренера ---
+
+router.get('/me/coach', requireRole('Тренер'), async (req, res) => {
+    //  #swagger.tags = ['Coach']
+    //  #swagger.summary = 'Профиль тренера'
+    try {
+        const trainer = await getTrainer(req.user);
+        if (!trainer) return res.status(404).json({ error: 'Профиль тренера не найден' });
+        res.json({
+            organization: trainer.Спортивная_организация || '',
+            experience: trainer.Стаж_лет ?? '',
+            sportId: trainer.id_Вида_Спорта ?? ''
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/me/coach', requireRole('Тренер'), async (req, res) => {
+    //  #swagger.tags = ['Coach']
+    //  #swagger.summary = 'Сохранить профиль тренера'
+    try {
+        const trainer = await getTrainer(req.user);
+        if (!trainer) return res.status(404).json({ error: 'Профиль тренера не найден' });
+
+        const { organization, experience, sportId } = req.body;
+        const years = experience === '' || experience == null ? null : Number(experience);
+        if (years != null && (!Number.isInteger(years) || years < 0 || years > 80)) {
+            return res.status(400).json({ error: 'Стаж — целое число лет от 0 до 80' });
+        }
+        const sport = sportId ? Number(sportId) : null;
+        if (sport && !(await Вид_спорта.findByPk(sport))) return res.status(400).json({ error: 'Вид спорта не найден' });
+
+        await trainer.update({
+            Спортивная_организация: String(organization || '').trim() || null,
+            Стаж_лет: years,
+            id_Вида_Спорта: sport,
+            Дата_посл_изменения_профиля: todayISO()
+        });
+        res.json({ message: 'Профиль тренера сохранен' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// =====================================================================
 // 9. ПОЛЬЗОВАТЕЛЬ: ОБНОВЛЕНИЕ ПРОФИЛЯ
 // =====================================================================
 
 router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
     try {
-        const { firstName, lastName, age, height, weight, rank, gender, teamId, birthDate, disability } = req.body;
+        const { firstName, lastName, age, height, weight, rank, gender, birthDate, disability } = req.body;
 
         if (birthDate && birthDate > todayISO()) {
             return res.status(400).json({ error: 'Дата рождения не может быть в будущем' });
@@ -1558,34 +1972,7 @@ router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
             if (disability !== undefined) {
                 updates.Группа_инвалидности = disability || null;
             }
-            await participant.update(updates);
-
-
-            // 3. ОБНОВЛЯЕМ КОМАНДУ (через связующую таблицу)
-            if (teamId !== undefined) {
-                // Проверяем, что команда существует, иначе получим ошибку внешнего ключа
-                if (teamId && !(await Команда.findByPk(teamId))) {
-                    return res.status(400).json({ error: 'Команда не найдена' });
-                }
-
-                await sequelize.transaction(async (t) => {
-                    // Удаляем старые связи участника с командами
-                    await Состоит_в_команде.destroy({ 
-                        where: { id_Участника: participant.id_Участника },
-                        transaction: t
-                    });
-
-                    // Если teamId не null, создаем новую связь
-                    if (teamId) {
-                        await Состоит_в_команде.create({
-                            id_Участника: participant.id_Участника,
-                            id_Команды: teamId,
-                            Роль_в_команде: 'Игрок', // Значение по умолчанию
-                            Дата_прихода: new Date()
-                        }, { transaction: t });
-                    }
-                });
-            }
+            await participant.update(updates);   
         }
 
         res.json({ message: 'Профиль обновлен', user: toSafeUser(user) });
@@ -2100,16 +2487,56 @@ router.get('/me/teams', requireAuth, async (req, res) => {
         const teamIds = await getManagedTeamIds(req.user);
         if (!teamIds.length) return res.json([]);
 
-        const teams = await Команда.findAll({
-            where: { id_Команды: teamIds },
-            include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
-            order: [['Название', 'ASC']]
-        });
+        const [teams, counts, trainer] = await Promise.all([
+            Команда.findAll({
+                where: { id_Команды: teamIds },
+                include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
+                order: [['Название', 'ASC']]
+            }),
+            countTeamMembers(teamIds),
+            req.user.Роль === 'Тренер' ? getTrainer(req.user) : null
+        ]);
+
         res.json(teams.map(t => ({
             id: t.id_Команды,
             name: t.Название,
+            description: t.Описание || '',
             sportId: t.id_Вида_Спорта,
-            sport: t.Вид_спорта?.Название_вида || null
+            sport: t.Вид_спорта?.Название_вида || null,
+            membersCount: counts[t.id_Команды] || 0,
+            myRole: trainer && t.id_Тренера === trainer.id_Тренера ? 'Тренер' : 'Капитан'
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+router.get('/me/teams', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Teams']
+    //  #swagger.summary = 'Команды, которыми я управляю (тренер или капитан)'
+    try {
+        const teamIds = await getManagedTeamIds(req.user);
+        if (!teamIds.length) return res.json([]);
+
+        const [teams, counts, trainer] = await Promise.all([
+            Команда.findAll({
+                where: { id_Команды: teamIds },
+                include: [{ model: Вид_спорта, attributes: ['Название_вида'] }],
+                order: [['Название', 'ASC']]
+            }),
+            countTeamMembers(teamIds),
+            req.user.Роль === 'Тренер' ? getTrainer(req.user) : null
+        ]);
+
+        res.json(teams.map(t => ({
+            id: t.id_Команды,
+            name: t.Название,
+            description: t.Описание || '',
+            sportId: t.id_Вида_Спорта,
+            sport: t.Вид_спорта?.Название_вида || null,
+            membersCount: counts[t.id_Команды] || 0,
+            myRole: trainer && t.id_Тренера === trainer.id_Тренера ? 'Тренер' : 'Капитан'
         })));
     } catch (error) {
         sendError(res, error);

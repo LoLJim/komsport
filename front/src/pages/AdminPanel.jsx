@@ -4,10 +4,12 @@ import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, 
   updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
-  getSports, getCompetitionTypes, adminVerifyEmail } from '../api';
+  getSports, getCompetitionTypes, adminVerifyEmail, getAllTeams } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 import TournamentApplications from '../components/TournamentApplications';
+import CabinetMobileNav from '../components/CabinetMobileNav';
+
 
 
 export default function AdminPanel() {
@@ -32,19 +34,21 @@ export default function AdminPanel() {
   const [accessChecked, setAccessChecked] = useState(false); // Проверка роли еще не завершена
   const [sportsList, setSportsList] = useState([]);
   const [competitionTypes, setCompetitionTypes] = useState([]);
-
+  const [teamsList, setTeamsList] = useState([]);
 
   // 2. Загрузка всех данных
   const fetchAllData = async () => {
     setLoading(true);
     try {
-      const [eventsData, usersData, judgesData, sportsData, typesData] = await Promise.all([
+      const [eventsData, usersData, judgesData, sportsData, typesData, teamsData] = await Promise.all([
         getEvents(),
         getUsers(),
         getJudges(),
         getSports(),
-        getCompetitionTypes()
+        getCompetitionTypes(),
+        getAllTeams()
       ]);
+
 
       setTournaments(eventsData.map(formatEvent));
       setSportsList(sportsData);
@@ -61,6 +65,7 @@ export default function AdminPanel() {
 
 
       setJudgesList(judgesData);
+      setTeamsList(teamsData);
 
     } catch (err) {
       console.error('Ошибка загрузки данных:', err);
@@ -267,6 +272,13 @@ export default function AdminPanel() {
 
       <main className="flex-1 p-8">
         <div className="max-w-6xl mx-auto">
+          <CabinetMobileNav
+            items={menuItems}
+            activeId={managingTournamentId ? null : activeTab}
+            onSelect={(id) => { setActiveTab(id); setManagingTournamentId(null); }}
+            onLogout={handleLogout}
+          />
+
           {managingTournamentId ? (
             <TournamentApplications
               tournamentId={managingTournamentId}
@@ -403,6 +415,30 @@ export default function AdminPanel() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'teams' && (
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900 mb-6">Команды</h1>
+              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+                {teamsList.length === 0 ? (
+                  <p className="text-sm text-gray-500">Команд пока нет. Их создают тренеры в своем кабинете.</p>
+                ) : (
+                  <table className="w-full text-left border-collapse">
+                    <thead><tr className="border-b text-sm text-gray-500"><th className="pb-3">Название</th><th className="pb-3">Вид спорта</th><th className="pb-3 text-right">Действия</th></tr></thead>
+                    <tbody>
+                      {teamsList.map(t => (
+                        <tr key={t.id_Команды} className="border-b hover:bg-gray-50">
+                          <td className="py-4 font-medium text-gray-900">{t.Название}</td>
+                          <td className="py-4 text-sm text-gray-600">{sportsList.find(s => s.id_Вида_Спорта === t.id_Вида_Спорта)?.Название_вида || '—'}</td>
+                          <td className="py-4 text-right"><Link to={`/team/${t.id_Команды}`} className="text-sm font-medium text-blue-600 hover:underline">Открыть и управлять</Link></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </div>
             </div>
           )}

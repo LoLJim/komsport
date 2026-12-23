@@ -224,6 +224,17 @@ const Состоит_в_команде = sequelize.define('Состоит_в_к�
     Причина_ухода: { type: DataTypes.TEXT, field: 'Причина_ухода' }
 }, { tableName: 'Состоит_в_команде', timestamps: false });
 
+// Приглашение в команду (от команды игроку) или запрос на вступление (от игрока команде)
+const Приглашение = sequelize.define('Приглашение', {
+    id_Приглашения: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true, field: 'id_Приглашения' },
+    id_Команды: { type: DataTypes.INTEGER, allowNull: false, field: 'id_Команды' },
+    id_Участника: { type: DataTypes.INTEGER, allowNull: false, field: 'id_Участника' },
+    Тип: { type: DataTypes.STRING, allowNull: false, field: 'Тип' },
+    Статус: { type: DataTypes.STRING, defaultValue: 'Ожидает', field: 'Статус' },
+    Дата_создания: { type: DataTypes.DATE, defaultValue: DataTypes.NOW, field: 'Дата_создания' }
+}, { tableName: 'Приглашение', timestamps: false });
+
+
 const Команда_в_соревновании = sequelize.define('Команда_в_соревновании', {
     id_Команды: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Команды' },
     id_Соревнования: { type: DataTypes.INTEGER, primaryKey: true, field: 'id_Соревнования' },
@@ -420,6 +431,11 @@ const Победители_среди_команд = sequelize.define('Побе�
 Победители_среди_участников.belongsTo(Судья, { foreignKey: 'id_Судьи' });
 Победители_среди_команд.belongsTo(Судья, { foreignKey: 'id_Судьи' });
 
+// --- Приглашения в команду ---
+Команда.hasMany(Приглашение, { foreignKey: 'id_Команды' });
+Приглашение.belongsTo(Команда, { foreignKey: 'id_Команды' });
+Участник.hasMany(Приглашение, { foreignKey: 'id_Участника' });
+Приглашение.belongsTo(Участник, { foreignKey: 'id_Участника' });
 
 // --- Экспорт ---
 module.exports = {
@@ -441,6 +457,7 @@ module.exports = {
     Таблица_Команд,
     Участник_в_соревновании,
     Состоит_в_команде,
+    Приглашение,
     Команда_в_соревновании,
     Победители_среди_участников,
     Победители_среди_команд

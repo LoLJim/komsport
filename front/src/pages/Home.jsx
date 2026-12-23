@@ -66,7 +66,7 @@ export default function Home() {
 
       {/* Блок последних результатов оставляем как есть (там статика) */}
 
-      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
+      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} onChanged={fetchEvents} />}
     </div>
   );
 }

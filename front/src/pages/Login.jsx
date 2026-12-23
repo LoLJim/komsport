@@ -24,7 +24,7 @@ export default function Login() {
       const response = await login(email, password);
       
       // Распределение по ролям
-      navigate(getHomeByRole(response.user.Роль));
+      navigate(location.state?.from || getHomeByRole(response.user.Роль), { replace: true });
     } catch (err) {
       setError(err.message);
       if (err.code === 'EMAIL_NOT_VERIFIED') setUnverifiedEmail(email);
