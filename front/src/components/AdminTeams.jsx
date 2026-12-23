@@ -92,6 +92,7 @@ export default function AdminTeams({ sports }) {
             {trainers.map(t => <option key={t.id} value={t.id}>{trainerLabel(t)}</option>)}
           </select>
         </div>
+        
         <div>
           <div className="flex justify-end mb-1">
             <AiGenerateButton
