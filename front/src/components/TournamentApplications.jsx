@@ -7,6 +7,7 @@ import {
 import { useToast } from '../context/ToastContext';
 import { formatDate, getApplicationStatusColor, describeCategory } from '../utils/eventUtils';
 import CompetitionControl from './CompetitionControl';
+import { useConfirm } from '../context/ConfirmContext';
 
 const emptyCategory = { name: '', gender: '', ageFrom: '', ageTo: '', weightFrom: '', weightTo: '', disability: '' };
 const DISABILITY_OPTIONS = ['I группа', 'II группа', 'III группа'];
@@ -15,6 +16,7 @@ const FILTERS = ['Все', 'Подана', 'Одобрена', 'Отклонен
 // Экран администратора: категории зачета и заявки одного соревнования
 export default function TournamentApplications({ tournamentId, onBack, onChanged }) {
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('Все');
@@ -55,11 +57,17 @@ export default function TournamentApplications({ tournamentId, onBack, onChanged
     }, 'Категория добавлена');
   };
 
-  const handleDeleteCategory = (category) => {
-    if (window.confirm(`Удалить категорию «${category.Название}»? Заявки останутся, но без категории.`)) {
-      run(() => deleteCategory(category.id_Категории), 'Категория удалена');
-    }
+
+  const handleDeleteCategory = async (category) => {
+    const ok = await confirm({
+      title: `Удалить категорию «${category.Название}»?`,
+      message: 'Заявки останутся, но без категории. Их можно будет распределить заново.',
+      confirmText: 'Удалить',
+      danger: true
+    });
+    if (ok) run(() => deleteCategory(category.id_Категории), 'Категория удалена');
   };
+
 
   const setCategoryField = (e) => setCategoryForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
 

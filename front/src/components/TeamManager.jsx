@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getTeamDetails, updateTeam, updateTeamMember, removeTeamMember, inviteToTeam } from '../api';
 import { useToast } from '../context/ToastContext';
+import { useConfirm } from '../context/ConfirmContext';
 
 const ROLE_OPTIONS = ['Игрок', 'Вратарь', 'Защитник', 'Полузащитник', 'Нападающий', 'Запасной'];
 
 // Управление командой для тренера и капитана: данные, состав, приглашения
 export default function TeamManager({ teamId, onChanged }) {
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const [team, setTeam] = useState(null);
   const [form, setForm] = useState({ name: '', description: '', captainId: '' });
   const [inviteEmail, setInviteEmail] = useState('');
@@ -58,11 +60,18 @@ export default function TeamManager({ teamId, onChanged }) {
     run(() => inviteToTeam(teamId, inviteEmail), () => setInviteEmail(''));
   };
 
-  const handleRemove = (player) => {
-    if (window.confirm(`Исключить ${player.name} из команды? История выступлений сохранится.`)) {
-      run(() => removeTeamMember(teamId, player.id));
-    }
+  const handleRemove = async (player) => {
+    const ok = await confirm({
+      title: `Исключить ${player.name}?`,
+      message: player.isCaptain
+        ? 'Игрок перестанет быть капитаном. История выступлений сохранится.'
+        : 'История выступлений игрока сохранится.',
+      confirmText: 'Исключить',
+      danger: true
+    });
+    if (ok) run(() => removeTeamMember(teamId, player.id));
   };
+
 
   const inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 

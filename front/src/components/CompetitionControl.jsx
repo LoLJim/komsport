@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getScoringInfo, generateBracket, recalculateStandings, finishTournament } from '../api';
 import { useToast } from '../context/ToastContext';
+import { useConfirm } from '../context/ConfirmContext';
 
 const SYSTEM_LABELS = {
   'Олимпийская': 'Олимпийская система (на выбывание)',
@@ -12,6 +13,7 @@ const SYSTEM_LABELS = {
 // Блок администратора: сетка, пересчет и завершение соревнования
 export default function CompetitionControl({ tournamentId, refreshKey, onChanged }) {
   const { showToast } = useToast();
+  const confirm = useConfirm();
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,22 +45,28 @@ export default function CompetitionControl({ tournamentId, refreshKey, onChanged
     }
   };
 
-  const handleGenerate = () => {
-    const text = info.hasBracket
-      ? 'Сетка уже сформирована. Пересоздать? Несыгранные матчи удалятся, пары будут определены заново жребием.'
-      : 'Сформировать сетку из одобренных заявок? Пары определяются жребием.';
-    if (window.confirm(text)) run(() => generateBracket(tournamentId));
+  const handleGenerate = async () => {
+    const ok = await confirm(info.hasBracket
+      ? { title: 'Пересоздать сетку?', message: 'Несыгранные матчи удалятся, пары будут определены заново жребием.', confirmText: 'Пересоздать', danger: true }
+      : { title: 'Сформировать сетку?', message: 'Сетка строится из одобренных заявок. Пары определяются жребием.', confirmText: 'Сформировать' });
+    if (ok) run(() => generateBracket(tournamentId));
   };
 
-  const handleFinish = () => {
-    if (!window.confirm('Завершить соревнование и зафиксировать победителей?')) return;
+  const handleFinish = async () => {
+    const ok = await confirm({
+      title: 'Завершить соревнование?',
+      message: 'Таблица будет пересчитана, победители зафиксированы.',
+      confirmText: 'Завершить'
+    });
+    if (!ok) return;
     run(async () => {
       try {
         return await finishTournament(tournamentId);
       } catch (err) {
-        // Остались несыгранные матчи — спрашиваем подтверждение
+        // Остались несыгранные матчи — спрашиваем подтверждение еще раз
         if (err.code === 'UNFINISHED_MATCHES') {
-          return window.confirm(err.message) ? finishTournament(tournamentId, true) : null;
+          const force = await confirm({ title: 'Остались несыгранные матчи', message: err.message, confirmText: 'Все равно завершить', danger: true });
+          return force ? finishTournament(tournamentId, true) : null;
         }
         throw err;
       }

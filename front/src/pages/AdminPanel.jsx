@@ -4,17 +4,21 @@ import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, 
   updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
-  getSports, getCompetitionTypes, adminVerifyEmail, getAllTeams } from '../api';
+  getSports, getCompetitionTypes, adminVerifyEmail } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 import TournamentApplications from '../components/TournamentApplications';
 import CabinetMobileNav from '../components/CabinetMobileNav';
+import AdminTeams from '../components/AdminTeams';
+import { useConfirm } from '../context/ConfirmContext';
+
 
 
 
 export default function AdminPanel() {
   const navigate = useNavigate();
   const { showToast } = useToast(); // <-- Хук уведомлений
+  const confirm = useConfirm();
   
   const [activeTab, setActiveTab] = useState('dashboard');
   const [adminName, setAdminName] = useState({ firstName: '', lastName: '' });
@@ -34,7 +38,6 @@ export default function AdminPanel() {
   const [accessChecked, setAccessChecked] = useState(false); // Проверка роли еще не завершена
   const [sportsList, setSportsList] = useState([]);
   const [competitionTypes, setCompetitionTypes] = useState([]);
-  const [teamsList, setTeamsList] = useState([]);
 
   // 2. Загрузка всех данных
   const fetchAllData = async () => {
@@ -46,7 +49,6 @@ export default function AdminPanel() {
         getJudges(),
         getSports(),
         getCompetitionTypes(),
-        getAllTeams()
       ]);
 
 
@@ -65,7 +67,6 @@ export default function AdminPanel() {
 
 
       setJudgesList(judgesData);
-      setTeamsList(teamsData);
 
     } catch (err) {
       console.error('Ошибка загрузки данных:', err);
@@ -136,16 +137,23 @@ export default function AdminPanel() {
 
 
   const handleDeleteUser = async (userId) => {
-      if (window.confirm('Удалить пользователя? Это действие необратимо.')) {
-          try {
-              await deleteUser(userId);
-              await fetchAllData();
-              showToast('Пользователь удален', 'success');
-          } catch (err) {
-              showToast('Ошибка при удалении: ' + err.message, 'error');
-          }
+      const user = usersList.find(u => u.id === userId);
+      const ok = await confirm({
+          title: 'Удалить пользователя?',
+          message: `${user?.name || 'Пользователь'} будет удален вместе с заявками и результатами. Действие необратимо.`,
+          confirmText: 'Удалить',
+          danger: true
+      });
+      if (!ok) return;
+      try {
+          await deleteUser(userId);
+          await fetchAllData();
+          showToast('Пользователь удален', 'success');
+      } catch (err) {
+          showToast('Ошибка при удалении: ' + err.message, 'error');
       }
   };
+
 
   const openCreateModal = () => { setEditingTournament(null); setImagePreview(null); setIsModalOpen(true); };
   const openEditModal = (t) => { setEditingTournament(t); setImagePreview(t.image || null); setIsModalOpen(true); };
@@ -197,18 +205,26 @@ export default function AdminPanel() {
     }
   };
 
-  // 5. УДАЛЕНИЕ (ЗАМЕНА ALERT НА TOAST)
+  
+  // 5. УДАЛЕНИЕ
   const handleDeleteTournament = async (id) => {
-    if (window.confirm('Удалить турнир?')) {
-      try {
-        await deleteTournament(id);
-        await fetchAllData();
-        showToast('Турнир удален', 'success');
-      } catch (err) {
-        showToast('Ошибка при удалении: ' + err.message, 'error');
-      }
+    const tournament = tournaments.find(t => t.id === id);
+    const ok = await confirm({
+      title: 'Удалить турнир?',
+      message: `«${tournament?.title || 'Турнир'}» будет удален вместе с заявками, сеткой и результатами.`,
+      confirmText: 'Удалить',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await deleteTournament(id);
+      await fetchAllData();
+      showToast('Турнир удален', 'success');
+    } catch (err) {
+      showToast('Ошибка при удалении: ' + err.message, 'error');
     }
   };
+
 
   const getStatusColor = (status) => {
     if (status === 'Регистрация') return 'bg-blue-50 text-blue-600';
@@ -422,26 +438,10 @@ export default function AdminPanel() {
           {activeTab === 'teams' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-6">Команды</h1>
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-                {teamsList.length === 0 ? (
-                  <p className="text-sm text-gray-500">Команд пока нет. Их создают тренеры в своем кабинете.</p>
-                ) : (
-                  <table className="w-full text-left border-collapse">
-                    <thead><tr className="border-b text-sm text-gray-500"><th className="pb-3">Название</th><th className="pb-3">Вид спорта</th><th className="pb-3 text-right">Действия</th></tr></thead>
-                    <tbody>
-                      {teamsList.map(t => (
-                        <tr key={t.id_Команды} className="border-b hover:bg-gray-50">
-                          <td className="py-4 font-medium text-gray-900">{t.Название}</td>
-                          <td className="py-4 text-sm text-gray-600">{sportsList.find(s => s.id_Вида_Спорта === t.id_Вида_Спорта)?.Название_вида || '—'}</td>
-                          <td className="py-4 text-right"><Link to={`/team/${t.id_Команды}`} className="text-sm font-medium text-blue-600 hover:underline">Открыть и управлять</Link></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
+              <AdminTeams sports={sportsList} />
             </div>
           )}
+
 
           {activeTab === 'settings' && <AccountSettings role="admin" onSave={(data) => setAdminName(data)} />}
           </>

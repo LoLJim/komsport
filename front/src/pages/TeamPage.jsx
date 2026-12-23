@@ -4,11 +4,13 @@ import { getTeamDetails, requestToJoinTeam, removeTeamMember } from '../api';
 import TeamManager from '../components/TeamManager';
 import { useToast } from '../context/ToastContext';
 import { formatDate } from '../utils/eventUtils';
+import { useConfirm } from '../context/ConfirmContext';
 
 export default function TeamPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const confirm = useConfirm();
 
   const [teamDetails, setTeamDetails] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -38,7 +40,13 @@ export default function TeamPage() {
   };
 
   const handleLeave = async () => {
-    if (!window.confirm(`Покинуть команду «${teamDetails.name}»?`)) return;
+    const ok = await confirm({
+      title: `Покинуть команду «${teamDetails.name}»?`,
+      message: 'Вернуться можно по приглашению или запросу.',
+      confirmText: 'Покинуть',
+      danger: true
+    });
+    if (!ok) return;
     try {
       const result = await removeTeamMember(id, teamDetails.viewer.participantId);
       showToast(result.message, 'success');
@@ -47,6 +55,7 @@ export default function TeamPage() {
       showToast('Ошибка: ' + err.message, 'error');
     }
   };
+
 
   const getResultColor = (result) => {
     if (result === 'Победа') return 'bg-green-100 text-green-700';

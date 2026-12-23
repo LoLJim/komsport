@@ -10,6 +10,8 @@ import {
   withdrawFromTournament, withdrawTeamFromTournament, requestToJoinTeam, removeTeamMember
 } from '../api';
 import { calcAge } from '../utils/eventUtils';
+import { useConfirm } from '../context/ConfirmContext';
+
 
 const emptyProfile = {
   firstName: '', lastName: '', role: '', age: '', birthDate: '', disability: '',
@@ -27,6 +29,7 @@ const menuItems = [
 export default function Profile() {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const confirm = useConfirm();
 
   const [activeTab, setActiveTab] = useState('profile');
   const [loading, setLoading] = useState(true);
@@ -109,7 +112,13 @@ export default function Profile() {
   };
 
   const handleWithdraw = async (application) => {
-    if (!window.confirm(`Отозвать заявку на «${application.title}»?`)) return;
+    const ok = await confirm({
+      title: 'Отозвать заявку?',
+      message: `Заявка на «${application.title}» будет отозвана. Подать ее снова можно, пока идет регистрация.`,
+      confirmText: 'Отозвать',
+      danger: true
+    });
+    if (!ok) return;
     try {
       if (application.teamId) {
         await withdrawTeamFromTournament(application.tournamentId, application.teamId);
@@ -122,6 +131,7 @@ export default function Profile() {
       showToast('Ошибка: ' + err.message, 'error');
     }
   };
+
 
   // --- Команды ---
 
@@ -141,7 +151,13 @@ export default function Profile() {
   };
 
   const handleLeaveTeam = async (team) => {
-    if (!window.confirm(`Покинуть команду «${team.name}»?`)) return;
+    const ok = await confirm({
+      title: `Покинуть команду «${team.name}»?`,
+      message: team.isCaptain ? 'Вы перестанете быть капитаном. Вернуться можно по приглашению или запросу.' : 'Вернуться можно по приглашению или запросу.',
+      confirmText: 'Покинуть',
+      danger: true
+    });
+    if (!ok) return;
     try {
       const result = await removeTeamMember(team.id, participantId);
       showToast(result.message, 'success');
@@ -150,6 +166,7 @@ export default function Profile() {
       showToast('Ошибка: ' + err.message, 'error');
     }
   };
+
 
   // --- Настройки ---
 

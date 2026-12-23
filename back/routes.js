@@ -459,6 +459,19 @@ const validateTeamName = async (rawName, exceptTeamId = null) => {
     return name;
 };
 
+// Проверяет тренера для назначения: пусто — без тренера, иначе активный пользователь с ролью «Тренер»
+const resolveTrainerId = async (rawId) => {
+    if (rawId === '' || rawId == null) return null;
+    const trainer = await Тренер.findByPk(Number(rawId), {
+        include: [{ model: Пользователь, attributes: ['Статус_пользователя'] }]
+    });
+    if (!trainer || trainer.Пользователь?.Статус_пользователя !== 'Активен') {
+        throw httpError(400, 'Тренер не найден или заблокирован');
+    }
+    return trainer.id_Тренера;
+};
+
+
 const INVITATION_INCLUDE = [
     { model: Команда, attributes: ['id_Команды', 'Название'] },
     participantWithUser()
@@ -1618,31 +1631,6 @@ router.get('/teams', async (req, res) => {
 // 8.1. УПРАВЛЕНИЕ КОМАНДАМИ И ПРИГЛАШЕНИЯ
 // =====================================================================
 
-router.post('/teams', requireRole('Тренер'), async (req, res) => {
-    //  #swagger.tags = ['Teams']
-    //  #swagger.summary = 'Создать команду (тренер)'
-    try {
-        const name = await validateTeamName(req.body.name);
-        const trainer = await getTrainer(req.user);
-        if (!trainer) return res.status(400).json({ error: 'Профиль тренера не найден. Обратитесь к администратору.' });
-
-        const sportId = req.body.sportId ? Number(req.body.sportId) : trainer.id_Вида_Спорта;
-        if (sportId && !(await Вид_спорта.findByPk(sportId))) {
-            return res.status(400).json({ error: 'Вид спорта не найден' });
-        }
-
-        const team = await Команда.create({
-            Название: name,
-            Описание: String(req.body.description || '').trim() || null,
-            id_Вида_Спорта: sportId || null,
-            id_Тренера: trainer.id_Тренера
-        });
-        res.status(201).json({ message: 'Команда создана', team: { id: team.id_Команды, name: team.Название } });
-    } catch (error) {
-        sendError(res, error);
-    }
-});
-
 router.put('/teams/:id', requireAuth, async (req, res) => {
     //  #swagger.tags = ['Teams']
     //  #swagger.summary = 'Изменить команду (название, описание, капитан)'
@@ -1927,6 +1915,124 @@ router.put('/me/coach', requireRole('Тренер'), async (req, res) => {
             Дата_посл_изменения_профиля: todayISO()
         });
         res.json({ message: 'Профиль тренера сохранен' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+// =====================================================================
+// 8.2. АДМИН: КОМАНДЫ И ТРЕНЕРЫ
+// =====================================================================
+
+router.get('/admin/teams', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Список команд с тренерами'
+    try {
+        const teams = await Команда.findAll({
+            include: [
+                { model: Вид_спорта, attributes: ['Название_вида'] },
+                { model: Тренер, include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }] }
+            ],
+            order: [['Название', 'ASC']]
+        });
+        const counts = await countTeamMembers(teams.map(t => t.id_Команды));
+
+        res.json(teams.map(t => ({
+            id: t.id_Команды,
+            name: t.Название,
+            description: t.Описание || '',
+            sportId: t.id_Вида_Спорта,
+            sport: t.Вид_спорта?.Название_вида || null,
+            trainerId: t.id_Тренера,
+            trainerName: t.Тренер?.Пользователь ? `${t.Тренер.Пользователь.Фамилия} ${t.Тренер.Пользователь.Имя}` : null,
+            membersCount: counts[t.id_Команды] || 0
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/admin/trainers', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Активные тренеры (для назначения команде)'
+    try {
+        const trainers = await Тренер.findAll({
+            include: [
+                { model: Пользователь, attributes: ['Фамилия', 'Имя'], where: { Статус_пользователя: 'Активен' } },
+                { model: Вид_спорта, attributes: ['Название_вида'] }
+            ],
+            order: [[Пользователь, 'Фамилия', 'ASC']]
+        });
+        res.json(trainers.map(t => ({
+            id: t.id_Тренера,
+            name: `${t.Пользователь.Фамилия} ${t.Пользователь.Имя}`,
+            sport: t.Вид_спорта?.Название_вида || null,
+            organization: t.Спортивная_организация || null
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/admin/teams', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Создать команду и (необязательно) назначить тренера'
+    try {
+        const name = await validateTeamName(req.body.name);
+        const sportId = Number(req.body.sportId);
+        if (!sportId || !(await Вид_спорта.findByPk(sportId))) {
+            return res.status(400).json({ error: 'Выберите вид спорта' });
+        }
+        const trainerId = await resolveTrainerId(req.body.trainerId);
+
+        const team = await Команда.create({
+            Название: name,
+            Описание: String(req.body.description || '').trim() || null,
+            id_Вида_Спорта: sportId,
+            id_Тренера: trainerId
+        });
+        res.status(201).json({ message: 'Команда создана', team: { id: team.id_Команды, name: team.Название } });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/teams/:id/trainer', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Назначить или снять тренера команды'
+    try {
+        const team = await Команда.findByPk(req.params.id);
+        if (!team) return res.status(404).json({ error: 'Команда не найдена' });
+
+        const trainerId = await resolveTrainerId(req.body.trainerId);
+        await team.update({ id_Тренера: trainerId });
+        res.json({ message: trainerId ? 'Тренер назначен' : 'Тренер снят с команды' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/teams/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить команду (только без истории выступлений)'
+    try {
+        const team = await Команда.findByPk(req.params.id);
+        if (!team) return res.status(404).json({ error: 'Команда не найдена' });
+
+        const teamId = team.id_Команды;
+        const [applications, results, matches] = await Promise.all([
+            Команда_в_соревновании.count({ where: { id_Команды: teamId } }),
+            Таблица_Команд.count({ where: { id_Команды: teamId } }),
+            Матч.count({ where: { [Op.or]: [{ id_Команды_1: teamId }, { id_Команды_2: teamId }] } })
+        ]);
+        // Удаление стерло бы заявки, таблицы и протоколы соревнований
+        if (applications || results || matches) {
+            return res.status(409).json({ error: 'Команда участвовала в соревнованиях: удалить ее нельзя, иначе пропадут результаты' });
+        }
+
+        // Состав и приглашения удаляются каскадно (ON DELETE CASCADE)
+        await team.destroy();
+        res.json({ message: 'Команда удалена' });
     } catch (error) {
         sendError(res, error);
     }

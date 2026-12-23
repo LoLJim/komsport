@@ -457,13 +457,35 @@ export const saveJudgeResults = async (tournamentId, results) => {
 // 9. КОМАНДЫ, СОСТАВ, ПРИГЛАШЕНИЯ
 // =====================================================================
 
+// --- КОМАНДЫ (АДМИН) ---
+
+export const getAdminTeams = async () => {
+  return apiRequest('/admin/teams', { method: 'GET' });
+};
+
+export const getTrainers = async () => {
+  return apiRequest('/admin/trainers', { method: 'GET' });
+};
+
 /**
- * Создать команду (тренер)
- * @param {Object} data - { name, sportId, description }
+ * Создать команду (администратор)
+ * @param {Object} data - { name, sportId, trainerId?, description? }
  */
 export const createTeam = async (data) => {
-  return apiRequest('/teams', { method: 'POST', body: JSON.stringify(data) });
+  return apiRequest('/admin/teams', { method: 'POST', body: JSON.stringify(data) });
 };
+
+/**
+ * Назначить тренера команде (null — снять)
+ */
+export const assignTeamTrainer = async (teamId, trainerId) => {
+  return apiRequest(`/admin/teams/${teamId}/trainer`, { method: 'PUT', body: JSON.stringify({ trainerId }) });
+};
+
+export const deleteTeam = async (teamId) => {
+  return apiRequest(`/admin/teams/${teamId}`, { method: 'DELETE' });
+};
+
 
 /**
  * Изменить команду

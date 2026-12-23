@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getMe, logoutUser, getMyTeams, createTeam, getSports, getCoachProfile, updateCoachProfile, getMyApplications, withdrawTeamFromTournament } from '../api';
+import { getMe, logoutUser, getMyTeams, getSports, getCoachProfile, updateCoachProfile, getMyApplications, withdrawTeamFromTournament } from '../api';
 import { useToast } from '../context/ToastContext';
 import AccountSettings from '../components/AccountSettings';
 import CabinetMobileNav from '../components/CabinetMobileNav';
@@ -8,6 +8,7 @@ import InvitationsList from '../components/InvitationsList';
 import MyApplications from '../components/MyApplications';
 import TeamManager from '../components/TeamManager';
 import { getHomeByRole } from '../utils/authUtils';
+import { useConfirm } from '../context/ConfirmContext';
 
 const menuItems = [
   { id: 'teams', label: 'Мои команды', icon: '🛡️' },
@@ -27,9 +28,8 @@ export default function CoachPanel() {
   const [sports, setSports] = useState([]);
   const [applications, setApplications] = useState({ participant: [], teams: [] });
   const [selectedTeamId, setSelectedTeamId] = useState(null);
-  const [createForm, setCreateForm] = useState({ name: '', sportId: '', description: '' });
   const [coachForm, setCoachForm] = useState({ organization: '', experience: '', sportId: '' });
-  const [busy, setBusy] = useState(false);
+  const confirm = useConfirm();
 
   const loadTeams = async () => setTeams(await getMyTeams());
   const loadApplications = async () => setApplications(await getMyApplications());
@@ -46,7 +46,6 @@ export default function CoachPanel() {
         const [, sportsData, coachData] = await Promise.all([loadTeams(), getSports(), getCoachProfile(), loadApplications()]);
         setSports(sportsData);
         setCoachForm(coachData);
-        setCreateForm(f => ({ ...f, sportId: coachData.sportId || '' }));
       } catch (err) {
         if (err.status === 401) navigate('/login', { replace: true });
         else showToast('Ошибка загрузки: ' + err.message, 'error');
@@ -71,22 +70,6 @@ export default function CoachPanel() {
     }
   };
 
-  const handleCreateTeam = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const result = await createTeam(createForm);
-      showToast(result.message, 'success');
-      setCreateForm(f => ({ ...f, name: '', description: '' }));
-      await loadTeams();
-      setSelectedTeamId(result.team.id); // сразу открываем управление новой командой
-    } catch (err) {
-      showToast('Ошибка: ' + err.message, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleSaveCoach = async (e) => {
     e.preventDefault();
     try {
@@ -98,7 +81,13 @@ export default function CoachPanel() {
   };
 
   const handleWithdraw = async (application) => {
-    if (!window.confirm(`Отозвать заявку команды «${application.teamName}» на «${application.title}»?`)) return;
+    const ok = await confirm({
+      title: 'Отозвать заявку команды?',
+      message: `Команда «${application.teamName}» снимается с соревнования «${application.title}».`,
+      confirmText: 'Отозвать',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await withdrawTeamFromTournament(application.tournamentId, application.teamId);
       await loadApplications();
@@ -107,6 +96,7 @@ export default function CoachPanel() {
       showToast('Ошибка: ' + err.message, 'error');
     }
   };
+
 
   if (loading) return <div className="flex items-center justify-center min-h-screen text-gray-500">Загрузка кабинета...</div>;
 
@@ -160,40 +150,27 @@ export default function CoachPanel() {
                 <button onClick={() => setSelectedTeamId(null)} className="text-sm text-blue-600 hover:underline mb-4">← Ко всем командам</button>
                 <TeamManager teamId={selectedTeamId} onChanged={loadTeams} />
               </div>
+            ) : teams.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {teams.map(t => (
+                  <button key={t.id} onClick={() => setSelectedTeamId(t.id)} className="text-left bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
+                    <div className="flex justify-between items-start">
+                      <h3 className="font-bold text-gray-900">{t.name}</h3>
+                      <span className="px-2 py-0.5 text-xs font-medium text-gray-600 bg-gray-100 rounded">{t.myRole}</span>
+                    </div>
+                    <p className="text-sm text-gray-500 mt-1">{t.sport || 'Вид спорта не указан'} • игроков: {t.membersCount}</p>
+                    {t.description && <p className="text-sm text-gray-400 mt-2 line-clamp-2">{t.description}</p>}
+                  </button>
+                ))}
+              </div>
             ) : (
-              <div className="space-y-6">
-                {teams.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {teams.map(t => (
-                      <button key={t.id} onClick={() => setSelectedTeamId(t.id)} className="text-left bg-white border border-gray-200 rounded-xl p-5 shadow-sm hover:shadow-md transition-shadow">
-                        <div className="flex justify-between items-start">
-                          <h3 className="font-bold text-gray-900">{t.name}</h3>
-                          <span className="px-2 py-0.5 text-xs font-medium text-gray-600 bg-gray-100 rounded">{t.myRole}</span>
-                        </div>
-                        <p className="text-sm text-gray-500 mt-1">{t.sport || 'Вид спорта не указан'} • игроков: {t.membersCount}</p>
-                        {t.description && <p className="text-sm text-gray-400 mt-2 line-clamp-2">{t.description}</p>}
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-gray-500">У вас пока нет команд. Создайте первую.</p>
-                )}
-
-                <form onSubmit={handleCreateTeam} className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-4">
-                  <h2 className="text-lg font-semibold text-gray-900">Новая команда</h2>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <input value={createForm.name} onChange={(e) => setCreateForm(f => ({ ...f, name: e.target.value }))} required placeholder="Название" className={inputClass} />
-                    <select value={createForm.sportId} onChange={(e) => setCreateForm(f => ({ ...f, sportId: e.target.value }))} required className={`${inputClass} bg-white`}>
-                      <option value="" disabled>Вид спорта...</option>
-                      {sports.map(s => <option key={s.id_Вида_Спорта} value={s.id_Вида_Спорта}>{s.Название_вида}</option>)}
-                    </select>
-                  </div>
-                  <textarea value={createForm.description} onChange={(e) => setCreateForm(f => ({ ...f, description: e.target.value }))} rows={2} placeholder="Описание (необязательно)" className={`${inputClass} resize-none`} />
-                  <button type="submit" disabled={busy} className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">Создать команду</button>
-                </form>
+              <div className="bg-white border border-gray-200 rounded-xl p-12 text-center shadow-sm">
+                <div className="text-4xl mb-4">🛡️</div>
+                <p className="text-gray-500">Команды создает администратор. Как только вас назначат тренером, команда появится здесь.</p>
               </div>
             )
           )}
+
 
           {/* --- ПРИГЛАШЕНИЯ --- */}
           {activeTab === 'invitations' && (
