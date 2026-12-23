@@ -541,3 +541,16 @@ export const getCoachProfile = async () => {
 export const updateCoachProfile = async (data) => {
   return apiRequest('/me/coach', { method: 'PUT', body: JSON.stringify(data) });
 };
+
+
+/**
+ * Таймер матча
+ * @param {'start'|'pause'|'reset'} action
+ * @returns {Promise<Object>} { message, timerSeconds, timerRunning, status }
+ */
+export const controlMatchTimer = async (matchId, action) => {
+  return apiRequest(`/judge/matches/${matchId}/timer`, {
+    method: 'PUT',
+    body: JSON.stringify({ action }),
+  });
+};

@@ -488,6 +488,27 @@ const formatInvitation = (inv, direction) => ({
     createdAt: inv.Дата_создания
 });
 
+// --- Таймер матча ---
+
+// Прошедшее время: накоплено до паузы + идет с момента запуска
+const timerSeconds = (m) => {
+    const running = m.Таймер_запущен
+        ? Math.max(0, Math.floor((Date.now() - new Date(m.Таймер_запущен).getTime()) / 1000))
+        : 0;
+    return (m.Таймер_секунд || 0) + running;
+};
+
+// 5400 -> "90:00" (минуты не ограничены 60, как принято в футболе)
+const formatTimer = (total) =>
+    `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+
+// Поля для остановки таймера с сохранением набежавшего времени
+const stopTimerFields = (m) => {
+    const elapsed = timerSeconds(m);
+    return { Таймер_секунд: elapsed, Таймер_запущен: null, Таймер: formatTimer(elapsed) };
+};
+
+
 // =====================================================================
 // ЗАЩИТА ГРУПП МАРШРУТОВ (должна стоять ДО объявления самих маршрутов)
 // =====================================================================
@@ -2136,7 +2157,9 @@ router.get('/judge/:judgeId/matches', async (req, res) => {
                     awayTeam: matchSideName(m.Команда2, m.Участник2, 'Ожидается соперник'),
                     homeScore: Number(m.Счет_1) || 0, // NUMERIC приходит строкой
                     awayScore: Number(m.Счет_2) || 0,
-                    timer: m.Таймер || '00:00',
+                    tournamentId: m.id_Соревнования,
+                    timerSeconds: timerSeconds(m),
+                    timerRunning: Boolean(m.Таймер_запущен),
                     homeFouls: m.Нарушения_1 || 0,
                     awayFouls: m.Нарушения_2 || 0,
                     comment: m.Комментарий_Судьи || '',
@@ -2157,7 +2180,7 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
     //  #swagger.summary = 'Сохранить протокол матча'
     //  #swagger.description = 'При завершении матча победитель проходит дальше, таблица пересчитывается.'
     try {
-        const { homeScore, awayScore, timer, homeFouls, awayFouls, comment, status } = req.body;
+        const { homeScore, awayScore, homeFouls, awayFouls, comment, status } = req.body;
         const ownJudgeId = await getCurrentJudgeId(req.user);
 
         const match = await sequelize.transaction(async (t) => {
@@ -2174,7 +2197,6 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
             const updates = {
                 Счет_1: homeScore ?? m.Счет_1,
                 Счет_2: awayScore ?? m.Счет_2,
-                Таймер: timer ?? m.Таймер,
                 Нарушения_1: homeFouls ?? m.Нарушения_1,
                 Нарушения_2: awayFouls ?? m.Нарушения_2,
                 Комментарий_Судьи: comment ?? m.Комментарий_Судьи,
@@ -2197,6 +2219,11 @@ router.put('/judge/matches/:id/protocol', async (req, res) => {
                 }
             }
 
+
+            // Если матч больше не идет — останавливаем таймер, сохраняя время
+            if (updates.Статус !== 'Идет' && m.Таймер_запущен) {
+                Object.assign(updates, stopTimerFields(m));
+            }
             await m.update(updates, { transaction: t });
             if (setup.system === 'Олимпийская') await placeIntoNext(m, setup.isTeam, t);
             await recalculate(m.id_Соревнования, t);
@@ -2321,6 +2348,50 @@ router.put('/judge/tournaments/:id/results', async (req, res) => {
         });
 
         res.json({ message: 'Результаты сохранены, места пересчитаны' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+router.put('/judge/matches/:id/timer', async (req, res) => {
+    //  #swagger.tags = ['Judge']
+    //  #swagger.summary = 'Таймер матча: старт, пауза, сброс'
+    //  #swagger.description = 'action: start | pause | reset. Старт переводит матч в статус «Идет».'
+    try {
+        const { action } = req.body;
+        if (!['start', 'pause', 'reset'].includes(action)) {
+            return res.status(400).json({ error: 'Действие таймера: start, pause или reset' });
+        }
+        const ownJudgeId = await getCurrentJudgeId(req.user);
+
+        const match = await sequelize.transaction(async (t) => {
+            const m = await Матч.findByPk(req.params.id, { transaction: t, lock: t.LOCK.UPDATE });
+            if (!m) throw httpError(404, 'Матч не найден');
+            // Судья управляет только назначенными ему матчами
+            if (ownJudgeId !== null && m.id_Судьи !== ownJudgeId) throw httpError(403, 'Этот матч назначен другому судье');
+            if (m.Статус === 'Завершен') {
+                throw httpError(400, 'Матч завершен. Чтобы продолжить отсчет, верните в протоколе статус «Идет».');
+            }
+            const hasSides = (m.id_Команды_1 || m.id_Участника_1) && (m.id_Команды_2 || m.id_Участника_2);
+            if (!hasSides) throw httpError(400, 'Соперник еще не определен');
+
+            if (action === 'start' && !m.Таймер_запущен) {
+                await m.update({ Таймер_запущен: new Date(), Статус: 'Идет' }, { transaction: t });
+            } else if (action === 'pause' && m.Таймер_запущен) {
+                await m.update(stopTimerFields(m), { transaction: t });
+            } else if (action === 'reset') {
+                await m.update({ Таймер_секунд: 0, Таймер_запущен: null, Таймер: '00:00' }, { transaction: t });
+            }
+            return m;
+        });
+
+        res.json({
+            message: { start: 'Таймер запущен', pause: 'Таймер на паузе', reset: 'Таймер сброшен' }[action],
+            timerSeconds: timerSeconds(match),
+            timerRunning: Boolean(match.Таймер_запущен),
+            status: match.Статус
+        });
     } catch (error) {
         sendError(res, error);
     }

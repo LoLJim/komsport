@@ -175,6 +175,8 @@ const Матч = sequelize.define('Матч', {
     Нарушения_1: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Нарушения_1' },
     Нарушения_2: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Нарушения_2' },
     Таймер: { type: DataTypes.STRING, defaultValue: '00:00', field: 'Таймер' },
+    Таймер_секунд: { type: DataTypes.INTEGER, defaultValue: 0, field: 'Таймер_секунд' },
+    Таймер_запущен: { type: DataTypes.DATE, field: 'Таймер_запущен' },
     Дата: { type: DataTypes.DATEONLY, field: 'Дата' },
     Время: { type: DataTypes.TIME, field: 'Время' },
     id_Судьи: { type: DataTypes.INTEGER, field: 'id_Судьи' },

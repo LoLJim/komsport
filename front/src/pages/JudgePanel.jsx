@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import AccountSettings from '../components/AccountSettings';
-import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol } from '../api';
 import { useToast } from '../context/ToastContext';
 import JudgeResults from '../components/JudgeResults';
 import CabinetMobileNav from '../components/CabinetMobileNav';
+import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol, controlMatchTimer } from '../api';
+import MatchTimer from '../components/MatchTimer';
+import { useConfirm } from '../context/ConfirmContext';
+
 
 
 export default function JudgePanel() {
@@ -17,11 +20,25 @@ export default function JudgePanel() {
   const [judgeName, setJudgeName] = useState({ firstName: '', lastName: '' });
   const [judgeId, setJudgeId] = useState(null);
   
-  // Состояние для редактируемого протокола
+    // Состояние для редактируемого протокола (таймер управляется отдельно, на сервере)
   const [protocolData, setProtocolData] = useState({
-    homeScore: 0, awayScore: 0, timer: '00:00',
+    homeScore: 0, awayScore: 0,
     homeFouls: 0, awayFouls: 0, comment: '', status: 'Ожидает'
   });
+  const [timerBusy, setTimerBusy] = useState(false);
+  // Фильтры списка матчей
+  const [filters, setFilters] = useState({ tournamentId: 'all', status: 'active', onlyToday: false });
+  const confirm = useConfirm();
+
+
+    // Загружает матчи судьи. timerSyncedAt — момент, на который сервер посчитал время таймера
+  const loadMatches = async (id) => {
+    const data = await getJudgeMatches(id);
+    const syncedAt = Date.now();
+    const list = data.map(m => ({ ...m, timerSyncedAt: syncedAt }));
+    setAssignedMatches(list);
+    return list;
+  };
 
   useEffect(() => {
     const initData = async () => {
@@ -38,28 +55,7 @@ export default function JudgePanel() {
         const currentJudgeId = roleInfo.judgeId;
         setJudgeId(currentJudgeId);
 
-        const data = await getJudgeMatches(currentJudgeId);
-        const formatted = data.map(m => ({
-          id: m.id,
-          time: m.time || '00:00',
-          location: m.location || 'Не указано',
-          homeTeam: m.homeTeam || 'Команда А',
-          awayTeam: m.awayTeam || 'Команда Б',
-          tournament: m.tournament,
-          homeScore: m.homeScore || 0,
-          awayScore: m.awayScore || 0,
-          timer: m.timer || '00:00',
-          homeFouls: m.homeFouls || 0,
-          awayFouls: m.awayFouls || 0,
-          comment: m.comment || '',
-          status: m.status || 'Ожидает',
-          date: m.date,
-          stage: m.stage || '',
-          resultType: m.resultType || 'Счет',
-          knockout: Boolean(m.knockout),
-          ready: m.ready !== false
-        }));
-        setAssignedMatches(formatted);
+        await loadMatches(currentJudgeId);
       } catch (err) {
         if (err.status === 401) {
           navigate('/login');
@@ -94,7 +90,6 @@ export default function JudgePanel() {
       setProtocolData({
         homeScore: match.homeScore,
         awayScore: match.awayScore,
-        timer: match.timer,
         homeFouls: match.homeFouls,
         awayFouls: match.awayFouls,
         comment: match.comment,
@@ -119,34 +114,77 @@ export default function JudgePanel() {
     }));
   };
 
-  // Сохранение протокола
+    // Сохранение протокола
   const handleSaveProtocol = async () => {
     if (!selectedMatch) return;
+    if (protocolData.status === 'Завершен' && selectedMatch.status !== 'Завершен') {
+      const ok = await confirm({
+        title: 'Завершить матч?',
+        message: `Итоговый счет ${protocolData.homeScore} : ${protocolData.awayScore}. Таймер остановится, таблица будет пересчитана${selectedMatch.knockout ? ', победитель пройдет дальше' : ''}.`,
+        confirmText: 'Завершить'
+      });
+      if (!ok) return;
+    }
     try {
       await updateMatchProtocol(selectedMatch.id, protocolData);
-      
-      // Обновляем локальный список матчей
-      const updatedMatches = assignedMatches.map(m => 
-        m.id === selectedMatch.id ? { ...m, ...protocolData } : m
-      );
-      setAssignedMatches(updatedMatches);
-      
-      // Обновляем selectedMatch
-      setSelectedMatch(prev => ({ ...prev, ...protocolData }));
-      
+      // Перезагружаем: сервер мог остановить таймер и продвинуть победителя по сетке
+      const list = await loadMatches(judgeId);
+      setSelectedMatch(list.find(m => m.id === selectedMatch.id) || null);
       showToast('Протокол матча сохранен!', 'success');
     } catch (err) {
       showToast('Ошибка сохранения: ' + err.message, 'error');
     }
   };
 
+  // Старт / пауза / сброс таймера
+  const handleTimer = async (action) => {
+    if (!selectedMatch) return;
+    if (action === 'reset') {
+      const ok = await confirm({ title: 'Сбросить таймер?', message: 'Время матча обнулится.', confirmText: 'Сбросить', danger: true });
+      if (!ok) return;
+    }
+    setTimerBusy(true);
+    try {
+      const result = await controlMatchTimer(selectedMatch.id, action);
+      const patch = { timerSeconds: result.timerSeconds, timerRunning: result.timerRunning, timerSyncedAt: Date.now(), status: result.status };
+      setAssignedMatches(prev => prev.map(m => (m.id === selectedMatch.id ? { ...m, ...patch } : m)));
+      setSelectedMatch(prev => ({ ...prev, ...patch }));
+      setProtocolData(prev => ({ ...prev, status: result.status }));
+    } catch (err) {
+      showToast('Ошибка: ' + err.message, 'error');
+    } finally {
+      setTimerBusy(false);
+    }
+  };
+
+
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
 
   const today = new Date();
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const todayMatches = assignedMatches.filter(m => m.date === todayDate);
-  const displayMatches = todayMatches.length > 0 ? todayMatches : assignedMatches;
+    // Соревнования, в которых у судьи есть матчи
+  const tournamentOptions = [...new Map(assignedMatches.map(m => [m.tournamentId, m.tournament])).entries()];
+  const STATUS_FILTERS = [
+    { id: 'active', label: 'Не завершены' },
+    { id: 'Идет', label: 'Идут' },
+    { id: 'Ожидает', label: 'Ожидают' },
+    { id: 'Завершен', label: 'Завершены' },
+    { id: 'all', label: 'Все' },
+  ];
+  const STATUS_ORDER = { 'Идет': 0, 'Ожидает': 1, 'Завершен': 2 };
+
+  const byTournament = (m) => filters.tournamentId === 'all' || String(m.tournamentId) === filters.tournamentId;
+  const byStatus = (m) => filters.status === 'all'
+    || (filters.status === 'active' ? m.status !== 'Завершен' : m.status === filters.status);
+
+  // Идущие матчи всегда сверху, дальше — порядок с сервера (по дате и времени)
+  const displayMatches = assignedMatches
+    .filter(m => byTournament(m) && byStatus(m) && (!filters.onlyToday || m.date === todayDate))
+    .sort((a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3));
+
+  // Календарь учитывает только фильтр по соревнованию
+  const calendarMatches = assignedMatches.filter(byTournament);
 
   const changeMonth = (direction) => {
     if (direction === 'prev') {
@@ -187,7 +225,7 @@ export default function JudgePanel() {
         <div className="grid grid-cols-7">
           {days.map((day, idx) => {
             const dateString = day ? `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}` : null;
-            const matchesOnDay = dateString ? assignedMatches.filter(m => m.date === dateString) : [];
+            const matchesOnDay = dateString ? calendarMatches.filter(m => m.date === dateString) : [];
             return (
               <div key={idx} className="min-h-[120px] border-r border-b border-gray-100 p-1.5 flex flex-col relative last:border-r-0">
                 {day && (
@@ -291,11 +329,33 @@ export default function JudgePanel() {
           {activeTab === 'matches' && (
             <div className={`grid gap-6 ${selectedMatch ? 'grid-cols-1 lg:grid-cols-3' : 'grid-cols-1'}`}>
               <div className={`${selectedMatch ? 'lg:col-span-2' : 'col-span-1'} space-y-4`}>
-                <div className="flex justify-between items-center mb-2">
-                  <h2 className="text-lg font-semibold text-gray-900">Назначенные матчи</h2>
-                  <span className="px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">
-                    {displayMatches.length} матчей
-                  </span>
+                <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <select
+                      value={filters.tournamentId}
+                      onChange={(e) => setFilters(f => ({ ...f, tournamentId: e.target.value }))}
+                      className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    >
+                      <option value="all">Все соревнования</option>
+                      {tournamentOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                    <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                      <input type="checkbox" checked={filters.onlyToday} onChange={(e) => setFilters(f => ({ ...f, onlyToday: e.target.checked }))} className="w-4 h-4" />
+                      Только сегодня
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {STATUS_FILTERS.map(s => (
+                      <button
+                        key={s.id}
+                        onClick={() => setFilters(f => ({ ...f, status: s.id }))}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg ${filters.status === s.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-50'}`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                    <span className="ml-auto px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">{displayMatches.length} матчей</span>
+                  </div>
                 </div>
                 {displayMatches.length > 0 ? (
                   displayMatches.map((match) => {
@@ -305,6 +365,7 @@ export default function JudgePanel() {
                         <div className="flex justify-between items-start mb-4">
                           <div className="flex items-center gap-3">
                             <span className="text-sm font-bold text-gray-900 bg-gray-100 px-2 py-1 rounded">{match.time}</span>
+                            {match.status === 'Идет' && <span className="px-2 py-0.5 text-xs font-medium text-orange-600 bg-orange-50 rounded">Идет</span>}
                             <span className="text-sm text-gray-500">{match.location}</span>
                           </div>
                           <span className="px-2.5 py-1 text-xs font-medium text-blue-600 bg-blue-50 rounded-md">{match.tournament}{match.stage ? ` • ${match.stage}` : ''}</span>
@@ -339,7 +400,7 @@ export default function JudgePanel() {
                   })
                 ) : (
                   <div className="bg-white border border-gray-200 rounded-xl p-12 text-center shadow-sm">
-                    <p className="text-gray-500">На сегодня назначенных матчей нет.</p>
+                    <p className="text-gray-500">Нет матчей по выбранным фильтрам.</p>
                   </div>
                 )}
               </div>
@@ -353,7 +414,7 @@ export default function JudgePanel() {
                         <p className="text-xs text-gray-500">{selectedMatch.tournament}</p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-1 text-xs font-medium text-orange-600 bg-orange-50 rounded-md">Активный</span>
+                        <span className="px-2 py-1 text-xs font-medium text-orange-600 bg-orange-50 rounded-md">{selectedMatch.status}</span>
                         <button onClick={() => setSelectedMatch(null)} className="text-gray-400 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 p-1.5 rounded-full transition-colors">✕</button>
                       </div>
                     </div>
@@ -400,7 +461,18 @@ export default function JudgePanel() {
 
                     <div className="mb-6">
                       <p className="text-sm text-gray-500 mb-2">Таймер</p>
-                      <div className="bg-orange-50 text-orange-600 text-3xl font-bold text-center py-3 rounded-lg border border-orange-100">{protocolData.timer}</div>
+                      {selectedMatch.resultType !== 'Очки' && (
+                      <div className="mb-6">
+                        <p className="text-sm text-gray-500 mb-2">Таймер</p>
+                        <MatchTimer
+                          seconds={selectedMatch.timerSeconds || 0}
+                          running={Boolean(selectedMatch.timerRunning)}
+                          syncedAt={selectedMatch.timerSyncedAt}
+                          onAction={handleTimer}
+                          disabled={timerBusy || selectedMatch.status === 'Завершен'}
+                        />
+                      </div>
+                    )}
                     </div>
 
                     <div className="mb-6">
