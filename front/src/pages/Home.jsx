@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import EventModal from '../components/EventModal';
 import { getEvents } from '../api'; // <-- Наш API
+import { formatEvent } from '../utils/eventUtils';
 
 export default function Home() {
   const [upcomingEvents, setUpcomingEvents] = useState([]);
@@ -13,16 +14,12 @@ export default function Home() {
     const fetchEvents = async () => {
       try {
         const data = await getEvents();
-        // Адаптируем поля из БД под формат EventCard
-        const formatted = data.map(event => ({
-          id: event.id_Соревнования,
-          title: event.Название,
-          startDate: event.Дата_проведения,
-          location: event.Адрес || event.Место_проведения || 'Место уточняется',
-          status: 'Скоро', // Заглушка
-          sport: 'Спорт'
-        }));
-        setUpcomingEvents(formatted.slice(0, 3)); // Берем первые 3
+        // Ближайшие: открыта регистрация или уже идут, по возрастанию даты
+        const upcoming = data
+          .map(formatEvent)
+          .filter(e => e.status === 'Регистрация' || e.status === 'Идет')
+          .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+        setUpcomingEvents(upcoming.slice(0, 3)); // Берем первые 3
       } catch (err) {
         console.error('Ошибка загрузки:', err);
       } finally {

@@ -1,4 +1,5 @@
 const express = require('express');
+const { UPLOAD_ROOT } = require('./upload');
 const cors = require('cors');
 const session = require('express-session');
 const pgSession = require('connect-pg-simple')(session);
@@ -6,7 +7,17 @@ const morgan = require('morgan');
 const { sequelize } = require('./models');
 const apiRoutes = require('./routes');
 const swaggerUi = require('swagger-ui-express');
-const swaggerDocument = require('./swagger_output.json');
+let swaggerDocument;
+try {
+    swaggerDocument = require('./swagger_output.json');
+} catch (e) {
+    console.warn('⚠️ swagger_output.json не найден. Swagger UI будет пустым. Запустите `node swagger_gen.js` для генерации.');
+    swaggerDocument = {
+        openapi: '3.0.0',
+        info: { title: 'API системы "Компорт" (dev)', version: '1.0.0' },
+        paths: {}
+    };
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -37,6 +48,12 @@ app.use(session({
     }
 }));
 
+
+// Загруженные изображения. nosniff — браузер не будет пытаться выполнить файл как скрипт
+app.use('/api/uploads', express.static(UPLOAD_ROOT, {
+    maxAge: '7d',
+    setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff')
+}));
 // Маршруты
 app.use('/api', apiRoutes);
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));

@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getMe, logoutUser } from '../api'; // <-- Импортируем методы API
+import { getHomeByRole } from '../utils/authUtils';
+import Avatar from './Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
+
 
 export default function Header() {
   const location = useLocation();
@@ -28,6 +32,14 @@ export default function Header() {
     checkAuth();
   }, [location.pathname]); // <-- ВАЖНО: проверяем сессию при каждом переходе по страницам
 
+  // Обновляем шапку после смены фото или имени в кабинете
+  useEffect(() => {
+    const refresh = () => getMe().then(setUser).catch(() => {});
+    window.addEventListener('profile-updated', refresh);
+    return () => window.removeEventListener('profile-updated', refresh);
+  }, []);
+
+
   // Обработчик выхода
   const handleLogout = async () => {
     try {
@@ -42,12 +54,7 @@ export default function Header() {
   const isActive = (path) => location.pathname === path;
 
   // Определяем, куда вести пользователя по клику на его имя
-  const getProfileLink = () => {
-    if (!user) return '/';
-    if (user.Роль === 'Администратор') return '/admin';
-    if (user.Роль === 'Судья') return '/judge';
-    return '/profile';
-  };
+  const getProfileLink = () => (user ? getHomeByRole(user.Роль) : '/');
 
   return (
     <header className="bg-white border-b border-gray-100 sticky top-0 z-50">
@@ -108,9 +115,7 @@ export default function Header() {
                 to={getProfileLink()} 
                 className="text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors flex items-center gap-2"
               >
-                <div className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold">
-                  {user.Имя?.[0]}{user.Фамилия?.[0]}
-                </div>
+               <Avatar src={uploadUrl(user.Аватар)} name={`${user.Имя} ${user.Фамилия}`} size="sm" />
                 <span className="hidden sm:block">Привет, {user.Имя}!</span>
               </Link>
               

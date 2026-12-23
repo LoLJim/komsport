@@ -1,7 +1,4 @@
-version: '3.8'
-
 services:
-  # --- Сервис Базы Данных ---
   postgres:
     image: postgres:15-alpine
     container_name: sports_postgres
@@ -13,11 +10,10 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./back/init_db:/docker-entrypoint-initdb.d # Путь к скрипту инициализации БД
+      - ./back/init_db:/docker-entrypoint-initdb.d
     networks:
       - sports_network
 
-  # --- Сервис pgAdmin (Веб-интерфейс БД) ---
   pgadmin:
     image: dpage/pgadmin4
     container_name: sports_pgadmin
@@ -31,38 +27,56 @@ services:
     networks:
       - sports_network
 
-  # --- Сервис Бэкенда ---
+  mailpit:
+    image: axllent/mailpit
+    container_name: sports_mailpit
+    ports:
+      - "8025:8025"   # веб-интерфейс
+      - "1025:1025"   # SMTP-сервер для бэкенда
+    networks:
+      - sports_network
+
   backend:
-    build: ./back # Путь к папке с Dockerfile бэкенда
+    build:
+      context: ./back
+      dockerfile: Dockerfile
     container_name: sports_backend
     ports:
-      - "3000:3000" # Оставляем для прямого доступа к Swagger UI
+      - "3000:3000"
     environment:
       - DB_HOST=postgres
       - DB_USER=admin
       - DB_PASSWORD=adminpassword
       - DB_NAME=sports_db
       - PORT=3000
+      - SMTP_HOST=mailpit
+      - SMTP_PORT=1025
+      - MAIL_FROM=Комспорт <no-reply@komsport.local>
+      - APP_URL=http://localhost:8080
+      - SESSION_SECRET=замените-на-длинную-случайную-строку
     depends_on:
       - postgres
-    restart: always # Добавим на всякий случай, чтобы бэкенд сам перезапускался
+    restart: always
+    volumes: 
+    - uploads_data:/app/uploads
     networks:
       - sports_network
 
-  # --- Сервис Фронтенда ---
   frontend:
-    build: ./front # Путь к папке с Dockerfile фронтенда
+    build:
+      context: ./front
+      dockerfile: Dockerfile
     container_name: sports_frontend
     ports:
-      - "8080:80" # Пробрасываем порт 80 из контейнера на 8080 хоста
+      - "8080:80"
     depends_on:
-      - backend # Ждем, пока бэкенд запустится
+      - backend
     networks:
       - sports_network
 
-# --- Общие тома и сети ---
 volumes:
   postgres_data:
+  uploads_data:
 
 networks:
   sports_network:

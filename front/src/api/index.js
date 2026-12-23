@@ -1,4 +1,5 @@
-import { apiRequest } from './client';
+import { apiRequest, downloadFile } from './client';
+
 
 // =====================================================================
 // 1. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ
@@ -23,9 +24,9 @@ export const login = async (email, password) => {
  * @param {string} userData.firstName - Имя
  * @param {string} userData.lastName - Фамилия
  * @param {string} userData.email - Email
- * @param {string} userData.password - Пароль
- * @param {string} userData.role - Роль (Участник, Судья, Тренер)
- * @returns {Promise<Object>} Объект с сообщением и созданным пользователем
+ * @param {string} userData.password - Пароль (не короче 6 символов)
+ * @param {string} userData.role - Роль (Участник, Тренер). Судей назначает администратор
+ * @returns {Promise<Object>} { message, email } — вход выполняется после подтверждения email
  */
 export const register = async (userData) => {
   return apiRequest('/register', {
@@ -33,6 +34,66 @@ export const register = async (userData) => {
     body: JSON.stringify(userData),
   });
 };
+
+/**
+ * Подтверждение email по токену из письма.
+ * При успехе сервер сразу создает сессию
+ * @param {string} token - Токен из ссылки
+ * @returns {Promise<Object>} { message, user } (user = null, если вход невозможен)
+ */
+export const verifyEmail = async (token) => {
+  return apiRequest('/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+};
+
+/**
+ * Повторная отправка письма подтверждения
+ * @param {string} email - Email пользователя
+ */
+export const resendVerification = async (email) => {
+  return apiRequest('/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+};
+
+/**
+ * Запрос ссылки для сброса пароля
+ * @param {string} email - Email пользователя
+ */
+export const forgotPassword = async (email) => {
+  return apiRequest('/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+};
+
+/**
+ * Установка нового пароля по токену из письма
+ * @param {string} token - Токен из ссылки
+ * @param {string} password - Новый пароль
+ */
+export const resetPassword = async (token, password) => {
+  return apiRequest('/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
+};
+
+/**
+ * Смена пароля в личном кабинете
+ * @param {string} currentPassword - Текущий пароль
+ * @param {string} newPassword - Новый пароль
+ */
+export const changePassword = async (currentPassword, newPassword) => {
+  return apiRequest('/me/password', {
+    method: 'PUT',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+};
+
 
 // =====================================================================
 // 2. МЕРОПРИЯТИЯ (Соревнования)
@@ -63,6 +124,15 @@ export const getProfile = async (userId) => {
   });
 };
 
+// --- СПРАВОЧНИКИ ---
+export const getSports = async () => {
+  return apiRequest('/sports', { method: 'GET' });
+};
+
+export const getCompetitionTypes = async () => {
+  return apiRequest('/competition-types', { method: 'GET' });
+};
+
 // =====================================================================
 // 4. КОМАНДЫ
 // =====================================================================
@@ -91,6 +161,12 @@ export const getTeam = async (teamId) => {
  * @param {number} tournamentData.maxParticipants - Макс. кол-во участников
  * @param {number} tournamentData.judgeId - ID судьи
  * @param {number} tournamentData.sportTypeId - ID вида спорта
+ * @param {number} tournamentData.competitionTypeId - ID типа соревнования
+ * @param {string} tournamentData.format - Формат участия (Индивидуальный, Командный)
+ * @param {string} tournamentData.status - Статус (Черновик, Регистрация, Идет, Завершен, Отменен)
+ * @param {string} tournamentData.time - Время начала (HH:MM)
+ * @param {string} tournamentData.deadline - Крайний срок записи (YYYY-MM-DD)
+ * @param {string} tournamentData.description - Описание
  * @returns {Promise<Object>} Созданный турнир
  */
 export const createTournament = async (tournamentData) => {
@@ -106,8 +182,7 @@ export const createTournament = async (tournamentData) => {
 
 /**
  * Получить турнирную таблицу (позиции команд)
- * @param {number|string} tournamentId - ID соревнования
- * @returns {Promise<Array>} Массив с очками и местами команд
+* @returns {Promise<Object>} { system, resultType, isTeam, categories, teams, participants }
  */
 export const getStandings = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/standings`, {
@@ -117,8 +192,7 @@ export const getStandings = async (tournamentId) => {
 
 /**
  * Получить сетку плей-офф (этапы соревнования)
- * @param {number|string} tournamentId - ID соревнования
- * @returns {Promise<Array>} Массив этапов (1/4, 1/2, финал)
+ * @returns {Promise<Object>} { system, isTeam, roots } — дерево этапов с матчами
  */
 export const getBracket = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/bracket`, {
@@ -167,13 +241,111 @@ export const getJudgeMatches = async (judgeId) => {
   return apiRequest(`/judge/${judgeId}/matches`, { method: 'GET' });
 };
 
+
 // --- ЗАПИСЬ НА ТУРНИР ---
-export const registerForTournament = async (tournamentId, userId) => {
+// Пользователь определяется по сессии на сервере, userId передавать не нужно
+export const registerForTournament = async (tournamentId) => {
   return apiRequest(`/tournaments/${tournamentId}/register`, {
     method: 'POST',
-    body: JSON.stringify({ userId }),
   });
 };
+
+// =====================================================================
+// 7. ПРИЕМ ЗАЯВОК
+// =====================================================================
+
+/**
+ * Категории зачета соревнования
+ * @param {number|string} tournamentId - ID соревнования
+ */
+export const getCategories = async (tournamentId) => {
+  return apiRequest(`/tournaments/${tournamentId}/categories`, { method: 'GET' });
+};
+
+/**
+ * Отозвать личную заявку
+ * @param {number|string} tournamentId - ID соревнования
+ */
+export const withdrawFromTournament = async (tournamentId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register`, { method: 'DELETE' });
+};
+
+/**
+ * Заявка команды (подает тренер или капитан)
+ * @param {number|string} tournamentId - ID соревнования
+ * @param {number} teamId - ID команды
+ */
+export const registerTeamForTournament = async (tournamentId, teamId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register-team`, {
+    method: 'POST',
+    body: JSON.stringify({ teamId }),
+  });
+};
+
+/**
+ * Отозвать заявку команды
+ * @param {number|string} tournamentId - ID соревнования
+ * @param {number} teamId - ID команды
+ */
+export const withdrawTeamFromTournament = async (tournamentId, teamId) => {
+  return apiRequest(`/tournaments/${tournamentId}/register-team/${teamId}`, { method: 'DELETE' });
+};
+
+/**
+ * Мои заявки: { participant: [...], teams: [...] }
+ */
+export const getMyApplications = async () => {
+  return apiRequest('/me/applications', { method: 'GET' });
+};
+
+/**
+ * Команды, которыми управляет текущий пользователь (тренер или капитан)
+ */
+export const getMyTeams = async () => {
+  return apiRequest('/me/teams', { method: 'GET' });
+};
+
+// --- ЗАЯВКИ И КАТЕГОРИИ (АДМИН) ---
+
+export const getTournamentApplications = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications`, { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { status?: 'Подана'|'Одобрена'|'Отклонена', categoryId?: number|null }
+ */
+export const updateParticipantApplication = async (tournamentId, participantId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications/participants/${participantId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+export const updateTeamApplication = async (tournamentId, teamId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/applications/teams/${teamId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+/**
+ * @param {Object} data - { name, gender, ageFrom, ageTo, weightFrom, weightTo, disability }
+ */
+export const createCategory = async (tournamentId, data) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/categories`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+};
+
+export const deleteCategory = async (categoryId) => {
+  return apiRequest(`/admin/categories/${categoryId}`, { method: 'DELETE' });
+};
+
+export const reassignCategories = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/categories/reassign`, { method: 'POST' });
+};
+
 
 export const getMe = async () => {
   return apiRequest('/me', { method: 'GET' });
@@ -223,7 +395,237 @@ export const updateUserStatus = async (userId, status) => {
   });
 };
 
+export const adminVerifyEmail = async (userId) => {
+  return apiRequest(`/admin/users/${userId}/verify-email`, { method: 'PUT' });
+};
+
 export const deleteUser = async (userId) => {
   return apiRequest(`/admin/users/${userId}`, { method: 'DELETE' });
 };
 
+
+/**
+ * Изменить спортивный разряд участника (null — без разряда)
+ */
+export const updateUserRank = async (userId, rank) => {
+  return apiRequest(`/admin/users/${userId}/rank`, {
+    method: 'PUT',
+    body: JSON.stringify({ rank }),
+  });
+};
+
+/**
+ * Назначить пользователя судьей
+ * @param {Object} data - { sportId?: number, category?: string }
+ */
+export const makeJudge = async (userId, data = {}) => {
+  return apiRequest(`/admin/users/${userId}/make-judge`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+};
+
+
+// =====================================================================
+// 8. ЗАЧЕТ, СЕТКА, РЕЗУЛЬТАТЫ
+// =====================================================================
+
+// --- АДМИН ---
+
+export const getScoringInfo = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/scoring`, { method: 'GET' });
+};
+
+export const generateBracket = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/bracket/generate`, { method: 'POST' });
+};
+
+export const recalculateStandings = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/recalculate`, { method: 'POST' });
+};
+
+/**
+ * Завершить соревнование
+ * @param {boolean} force - завершить, даже если остались несыгранные матчи
+ */
+export const finishTournament = async (tournamentId, force = false) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/finish`, {
+    method: 'POST',
+    body: JSON.stringify({ force }),
+  });
+};
+
+// --- СУДЬЯ ---
+
+export const getJudgeScoringCompetitions = async () => {
+  return apiRequest('/judge/scoring-competitions', { method: 'GET' });
+};
+
+export const getJudgeResults = async (tournamentId) => {
+  return apiRequest(`/judge/tournaments/${tournamentId}/results`, { method: 'GET' });
+};
+
+/**
+ * @param {Array<{participantId: number, result: string}>} results
+ */
+export const saveJudgeResults = async (tournamentId, results) => {
+  return apiRequest(`/judge/tournaments/${tournamentId}/results`, {
+    method: 'PUT',
+    body: JSON.stringify({ results }),
+  });
+};
+
+
+// =====================================================================
+// 9. КОМАНДЫ, СОСТАВ, ПРИГЛАШЕНИЯ
+// =====================================================================
+
+// --- КОМАНДЫ (АДМИН) ---
+
+export const getAdminTeams = async () => {
+  return apiRequest('/admin/teams', { method: 'GET' });
+};
+
+export const getTrainers = async () => {
+  return apiRequest('/admin/trainers', { method: 'GET' });
+};
+
+/**
+ * Создать команду (администратор)
+ * @param {Object} data - { name, sportId, trainerId?, description? }
+ */
+export const createTeam = async (data) => {
+  return apiRequest('/admin/teams', { method: 'POST', body: JSON.stringify(data) });
+};
+
+/**
+ * Назначить тренера команде (null — снять)
+ */
+export const assignTeamTrainer = async (teamId, trainerId) => {
+  return apiRequest(`/admin/teams/${teamId}/trainer`, { method: 'PUT', body: JSON.stringify({ trainerId }) });
+};
+
+export const deleteTeam = async (teamId) => {
+  return apiRequest(`/admin/teams/${teamId}`, { method: 'DELETE' });
+};
+
+
+/**
+ * Изменить команду
+ * @param {Object} data - { name?, description?, captainId? } (капитана меняет только тренер)
+ */
+export const updateTeam = async (teamId, data) => {
+  return apiRequest(`/teams/${teamId}`, { method: 'PUT', body: JSON.stringify(data) });
+};
+
+export const updateTeamMember = async (teamId, participantId, role) => {
+  return apiRequest(`/teams/${teamId}/members/${participantId}`, { method: 'PUT', body: JSON.stringify({ role }) });
+};
+
+/**
+ * Исключить игрока или покинуть команду (если participantId — свой)
+ */
+export const removeTeamMember = async (teamId, participantId, reason = '') => {
+  return apiRequest(`/teams/${teamId}/members/${participantId}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
+};
+
+export const inviteToTeam = async (teamId, email) => {
+  return apiRequest(`/teams/${teamId}/invitations`, { method: 'POST', body: JSON.stringify({ email }) });
+};
+
+export const requestToJoinTeam = async (teamId) => {
+  return apiRequest(`/teams/${teamId}/join-requests`, { method: 'POST' });
+};
+
+/**
+ * Приглашения и запросы: { incoming: [...], outgoing: [...] }
+ */
+export const getMyInvitations = async () => {
+  return apiRequest('/me/invitations', { method: 'GET' });
+};
+
+export const respondToInvitation = async (invitationId, accept) => {
+  return apiRequest(`/invitations/${invitationId}`, { method: 'PUT', body: JSON.stringify({ accept }) });
+};
+
+export const cancelInvitation = async (invitationId) => {
+  return apiRequest(`/invitations/${invitationId}`, { method: 'DELETE' });
+};
+
+// --- ПРОФИЛЬ ТРЕНЕРА ---
+
+export const getCoachProfile = async () => {
+  return apiRequest('/me/coach', { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { organization, experience, sportId }
+ */
+export const updateCoachProfile = async (data) => {
+  return apiRequest('/me/coach', { method: 'PUT', body: JSON.stringify(data) });
+};
+
+
+/**
+ * Таймер матча
+ * @param {'start'|'pause'|'reset'} action
+ * @returns {Promise<Object>} { message, timerSeconds, timerRunning, status }
+ */
+export const controlMatchTimer = async (matchId, action) => {
+  return apiRequest(`/judge/matches/${matchId}/timer`, {
+    method: 'PUT',
+    body: JSON.stringify({ action }),
+  });
+};
+
+
+// =====================================================================
+// 10. ИЗОБРАЖЕНИЯ
+// =====================================================================
+
+const imageForm = (file) => {
+  const form = new FormData();
+  form.append('image', file);
+  return form;
+};
+
+/**
+ * Загрузить фото профиля
+ * @returns {Promise<Object>} { message, avatar } — путь к файлу
+ */
+export const uploadAvatar = async (file) => {
+  return apiRequest('/me/avatar', { method: 'PUT', body: imageForm(file) });
+};
+
+export const deleteAvatar = async () => {
+  return apiRequest('/me/avatar', { method: 'DELETE' });
+};
+
+export const uploadTournamentImage = async (tournamentId, file) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/image`, { method: 'PUT', body: imageForm(file) });
+};
+
+export const deleteTournamentImage = async (tournamentId) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/image`, { method: 'DELETE' });
+};
+
+
+
+// =====================================================================
+// 11. ОТЧЕТЫ И ДОКУМЕНТЫ
+// =====================================================================
+
+export const downloadApplications = (tournamentId) =>
+  downloadFile(`/admin/tournaments/${tournamentId}/reports/applications`, 'Заявки.xlsx');
+
+export const downloadProtocol = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/protocol`, 'Протокол.pdf');
+
+export const downloadResults = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/results`, 'Результаты.xlsx');
+
+export const downloadDiplomas = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/diplomas`, 'Дипломы.pdf');
+
+export const downloadMyDiploma = (tournamentId) =>
+  downloadFile(`/me/diplomas/${tournamentId}`, 'Диплом.pdf');
