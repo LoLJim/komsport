@@ -62,17 +62,28 @@ app.get('/', (req, res) => {
     res.send('API системы "Комспорт" работает!');
 });
 
-async function startServer() {
-    try {
-        await sequelize.authenticate();
-        console.log('✅ Подключение к PostgreSQL успешно.');
-        
-        app.listen(PORT, () => {
-            console.log(`🚀 Сервер запущен на порту ${PORT}`);
-        });
-    } catch (error) {
-        console.error('❌ Ошибка подключения к БД:', error);
+async function connectWithRetry(attempts = 15, delayMs = 2000) {
+    for (let i = 1; i <= attempts; i++) {
+        try {
+            await sequelize.authenticate();
+            console.log('✅ Подключение к PostgreSQL успешно.');
+            return;
+        } catch (error) {
+            console.warn(`⏳ БД недоступна (попытка ${i}/${attempts}): ${error.message}`);
+            if (i === attempts) {
+                console.error('❌ Не удалось подключиться к БД:', error);
+                process.exit(1); // ненулевой код → nodemon перезапустит
+            }
+            await new Promise(r => setTimeout(r, delayMs));
+        }
     }
+}
+
+async function startServer() {
+    await connectWithRetry();
+    app.listen(PORT, () => {
+        console.log(`🚀 Сервер запущен на порту ${PORT}`);
+    });
 }
 
 startServer();
