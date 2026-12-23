@@ -62,7 +62,7 @@ const generateDescription = async (task, facts) => {
                     { role: 'system', content: SYSTEM_PROMPT },
                     { role: 'user', content: `${task}\n\nФакты:\n${factLines}` }
                 ],
-                temperature: 0.7,
+                temperature: 0.57,
                 max_tokens: 220
             }),
             signal: AbortSignal.timeout(90000) // на процессоре ответ может занять десятки секунд
