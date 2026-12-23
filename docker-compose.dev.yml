@@ -37,6 +37,20 @@ services:
     networks:
       - sports_network
 
+  # Локальная языковая модель для генерации описаний (llama.cpp, только процессор).
+  # Модель скачивается с HuggingFace при первом запуске (~1 ГБ)
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    container_name: sports_llm
+    # Модель полегче (~400 МБ, текст слабее): Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M
+    command: ["-hf", "Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M", "--host", "0.0.0.0", "--port", "8080", "-c", "2048"]
+    environment:
+      - LLAMA_CACHE=/models
+    volumes:
+      - llm_models:/models   # скачанная модель сохраняется между перезапусками
+    networks:
+      - sports_network
+
   backend:
     build:
       context: ./back
@@ -56,12 +70,11 @@ services:
       - MAIL_FROM=Комспорт <no-reply@komsport.local>
       - APP_URL=http://localhost:5173
       - SESSION_SECRET=замените-на-длинную-случайную-строку
-      - OLLAMA_URL=http://ollama:11434
-      - OLLAMA_MODEL=qwen2.5:1.5b
+      - LLM_URL=http://llm:8080
     depends_on:
       - postgres
       - mailpit
-      - ollama
+      - llm
     restart: always
     networks:
       - sports_network
@@ -101,34 +114,12 @@ services:
         - action: rebuild
           path: ./front/package.json
 
-    # Локальная языковая модель для генерации описаний (только для разработки)
-  ollama:
-    image: ollama/ollama
-    container_name: sports_ollama
-    volumes:
-      - ollama_data:/root/.ollama   # скачанная модель не загружается заново
-    networks:
-      - sports_network
-
-  # Однократно скачивает модель и завершается
-  ollama-pull:
-    image: ollama/ollama
-    environment:
-      - OLLAMA_HOST=ollama:11434
-    entrypoint: ["ollama", "pull", "qwen2.5:1.5b"]
-    depends_on:
-      - ollama
-    restart: "no"
-    networks:
-      - sports_network
-
-
 volumes:
   postgres_data:
   uploads_data:
-  ollama_data:
-
+  llm_models:
 
 networks:
   sports_network:
     driver: bridge
+  
