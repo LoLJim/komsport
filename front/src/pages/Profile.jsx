@@ -489,11 +489,7 @@ export default function Profile() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block mb-1.5 text-sm font-medium text-gray-700">Спортивный ранг</label>
-                    <input type="text" name="rank" value={draftData.rank} onChange={handleDraftChange} placeholder="Например, КМС" className={inputClass} />
-                  </div>
-
+                  
                   <div>
                     <label className="block mb-1.5 text-sm font-medium text-gray-700">Группа инвалидности</label>
                     <select name="disability" value={draftData.disability || ''} onChange={handleDraftChange} className={`${inputClass} bg-white`}>
