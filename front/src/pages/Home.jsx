@@ -10,21 +10,22 @@ export default function Home() {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchEvents = async () => {
-    try {
-      const data = await getEvents();
-      const formatted = data.map(formatEvent);
-      setTournaments(formatted);
-      // Обновляем и открытую модалку, чтобы счетчик мест был актуальным
-      setSelectedEvent(prev => (prev ? formatted.find(e => e.id === prev.id) || prev : prev));
-    } catch (err) {
-      console.error('Ошибка загрузки:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
+    const fetchEvents = async () => {
+      try {
+        const data = await getEvents();
+        // Ближайшие: открыта регистрация или уже идут, по возрастанию даты
+        const upcoming = data
+          .map(formatEvent)
+          .filter(e => e.status === 'Регистрация' || e.status === 'Идет')
+          .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+        setUpcomingEvents(upcoming.slice(0, 3)); // Берем первые 3
+      } catch (err) {
+        console.error('Ошибка загрузки:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchEvents();
   }, []);
 
@@ -65,7 +66,7 @@ export default function Home() {
 
       {/* Блок последних результатов оставляем как есть (там статика) */}
 
-      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} onChanged={fetchEvents} />}
+      {selectedEvent && <EventModal event={selectedEvent} onClose={() => setSelectedEvent(null)} />}
     </div>
   );
 }
