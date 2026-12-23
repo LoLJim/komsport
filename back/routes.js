@@ -6,6 +6,8 @@ const { sendVerificationEmail, sendPasswordResetEmail } = require('./mailer');
 const { loadSetup, sideKeys, matchOutcome, parseResultValue, placeIntoNext, generateBracket, recalculate } = require('./scoring');
 const { singleImage, removeImage, replaceImage, clearImage } = require('./upload');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
+const { buildProtocolPdf, buildDiplomaPdf, buildResultsXlsx, buildApplicationsXlsx, safeFileName } = require('./reports');
+
 
 const router = express.Router();
 const { 
@@ -508,6 +510,32 @@ const stopTimerFields = (m) => {
     const elapsed = timerSeconds(m);
     return { Таймер_секунд: elapsed, Таймер_запущен: null, Таймер: formatTimer(elapsed) };
 };
+
+
+
+// --- Отчеты ---
+
+const DOWNLOAD_MIME = {
+    pdf: 'application/pdf',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+};
+
+// Отдает файл на скачивание. filename* — русское имя, filename — запасное латиницей
+const sendDownload = (res, buffer, title, ext) => {
+    const name = `${safeFileName(title)}.${ext}`;
+    res.setHeader('Content-Type', DOWNLOAD_MIME[ext]);
+    res.setHeader('Content-Disposition', `attachment; filename="report.${ext}"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    res.send(Buffer.from(buffer));
+};
+
+// Протокол и результаты: администратор или главный судья соревнования
+const assertReportAccess = async (req) => {
+    const competition = await Соревнование.findByPk(req.params.id);
+    if (!competition) throw httpError(404, 'Соревнование не найдено');
+    await assertCompetitionJudge(req.user, competition);
+    return competition;
+};
+
 
 
 // =====================================================================
@@ -2894,6 +2922,71 @@ router.delete('/admin/users/:id', async (req, res) => {
     } catch (error) {
         console.error('ОШИБКА УДАЛЕНИЯ:', error);
         res.status(500).json({ error: error.message });
+    }
+});
+
+
+// =====================================================================
+// 12. ОТЧЕТЫ И ДОКУМЕНТЫ
+// =====================================================================
+
+router.get('/admin/tournaments/:id/reports/applications', async (req, res) => {
+    //  #swagger.tags = ['Reports']
+    //  #swagger.summary = 'Список заявок (Excel). Только администратор — персональные данные'
+    try {
+        const { buffer, name } = await buildApplicationsXlsx(req.params.id);
+        sendDownload(res, buffer, `Заявки — ${name}`, 'xlsx');
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/reports/tournaments/:id/protocol', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Reports']
+    //  #swagger.summary = 'Итоговый протокол (PDF). Администратор или главный судья'
+    try {
+        await assertReportAccess(req);
+        const { buffer, name } = await buildProtocolPdf(req.params.id);
+        sendDownload(res, buffer, `Протокол — ${name}`, 'pdf');
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/reports/tournaments/:id/results', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Reports']
+    //  #swagger.summary = 'Результаты по категориям (Excel). Администратор или главный судья'
+    try {
+        await assertReportAccess(req);
+        const { buffer, name } = await buildResultsXlsx(req.params.id);
+        sendDownload(res, buffer, `Результаты — ${name}`, 'xlsx');
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/reports/tournaments/:id/diplomas', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Reports']
+    //  #swagger.summary = 'Дипломы всех призеров (PDF). Администратор или главный судья'
+    try {
+        await assertReportAccess(req);
+        const { buffer, name } = await buildDiplomaPdf(req.params.id);
+        sendDownload(res, buffer, `Дипломы — ${name}`, 'pdf');
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/me/diplomas/:id', requireAuth, async (req, res) => {
+    //  #swagger.tags = ['Reports']
+    //  #swagger.summary = 'Мой диплом призера (PDF)'
+    try {
+        const participant = await getParticipant(req.user);
+        if (!participant) return res.status(403).json({ error: 'Дипломы доступны участникам' });
+        const { buffer, name } = await buildDiplomaPdf(req.params.id, participant.id_Участника);
+        sendDownload(res, buffer, `Диплом — ${name}`, 'pdf');
+    } catch (error) {
+        sendError(res, error);
     }
 });
 

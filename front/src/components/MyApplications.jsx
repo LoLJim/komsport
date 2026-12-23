@@ -44,6 +44,11 @@ export default function MyApplications({ applications, onWithdraw, limit }) {
                 Место: {a.place} из {a.placeTotal}{a.result ? ` • ${a.result}` : ''}
               </p>
             )}
+            {!a.teamId && a.tournamentStatus === 'Завершен' && a.place != null && a.place <= 3 && (
+              <div className="mt-2">
+                <DownloadButton variant="link" onDownload={() => downloadMyDiploma(a.tournamentId)}>🏅 Скачать диплом (PDF)</DownloadButton>
+              </div>
+            )}
           </div>
           {onWithdraw && a.tournamentStatus === 'Регистрация' && (
             <button onClick={() => onWithdraw(a)} className="text-sm font-medium text-red-600 hover:underline">Отозвать</button>

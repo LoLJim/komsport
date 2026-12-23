@@ -33,3 +33,35 @@ export const apiRequest = async (endpoint, options = {}) => {
 
   return data;
 };
+
+
+// Скачивание файла (PDF, Excel) с проверкой ошибок.
+// Имя файла берется из заголовка Content-Disposition
+export const downloadFile = async (endpoint, fallbackName = 'document') => {
+  const response = await fetch(`${BASE_URL}${endpoint}`, { credentials: 'include' });
+
+  if (!response.ok) {
+    let message = null;
+    try {
+      message = (await response.json()).error;
+    } catch {
+      message = null;
+    }
+    const error = new Error(message || `Ошибка сервера (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const name = match ? decodeURIComponent(match[1]) : fallbackName;
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

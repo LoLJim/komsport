@@ -4,7 +4,8 @@ import AccountSettings from '../components/AccountSettings';
 import { useToast } from '../context/ToastContext';
 import JudgeResults from '../components/JudgeResults';
 import CabinetMobileNav from '../components/CabinetMobileNav';
-import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol, controlMatchTimer } from '../api';
+import { getMe, getUserRoleInfo, getJudgeMatches, logoutUser, updateMatchProtocol, controlMatchTimer, downloadProtocol, downloadResults } from '../api';
+import DownloadButton from '../components/DownloadButton';
 import MatchTimer from '../components/MatchTimer';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatDate } from '../utils/eventUtils';
@@ -357,6 +358,12 @@ export default function JudgePanel() {
                     ))}
                     <span className="ml-auto px-2.5 py-1 text-xs font-medium text-green-700 bg-green-50 rounded-md">{displayMatches.length} матчей</span>
                   </div>
+                  {filters.tournamentId !== 'all' && (
+                    <div className="flex flex-wrap gap-2 pt-3 border-t border-gray-100">
+                      <DownloadButton onDownload={() => downloadProtocol(filters.tournamentId)}>🧾 Протокол (PDF)</DownloadButton>
+                      <DownloadButton onDownload={() => downloadResults(filters.tournamentId)}>📊 Результаты (Excel)</DownloadButton>
+                    </div>
+                  )}
                 </div>
                 {displayMatches.length > 0 ? (
                   displayMatches.map((match) => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { getJudgeScoringCompetitions, getJudgeResults, saveJudgeResults } from '../api';
+import { getJudgeScoringCompetitions, getJudgeResults, saveJudgeResults, downloadProtocol, downloadResults } from '../api';
+import DownloadButton from './DownloadButton';
 import { useToast } from '../context/ToastContext';
 import { formatDate, getEventStatusColor } from '../utils/eventUtils';
 
@@ -91,6 +92,10 @@ export default function JudgeResults() {
       <button onClick={() => setSelectedId(null)} className="text-sm text-blue-600 hover:underline mb-4">← К списку соревнований</button>
       <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
         <h2 className="text-lg font-bold text-gray-900">{data.tournament.title}</h2>
+        <div className="flex flex-wrap gap-2 my-3">
+          <DownloadButton onDownload={() => downloadProtocol(selectedId)}>🧾 Протокол (PDF)</DownloadButton>
+          <DownloadButton onDownload={() => downloadResults(selectedId)}>📊 Результаты (Excel)</DownloadButton>
+        </div>
         <p className="text-sm text-gray-500 mb-6">
           {data.resultType === 'Время'
             ? 'Время в формате мм:сс.д или чч:мм:сс. Меньше время — выше место.'

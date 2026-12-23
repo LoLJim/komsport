@@ -1,4 +1,5 @@
-import { apiRequest } from './client';
+import { apiRequest, downloadFile } from './client';
+
 
 // =====================================================================
 // 1. АВТОРИЗАЦИЯ И РЕГИСТРАЦИЯ
@@ -585,3 +586,24 @@ export const uploadTournamentImage = async (tournamentId, file) => {
 export const deleteTournamentImage = async (tournamentId) => {
   return apiRequest(`/admin/tournaments/${tournamentId}/image`, { method: 'DELETE' });
 };
+
+
+
+// =====================================================================
+// 11. ОТЧЕТЫ И ДОКУМЕНТЫ
+// =====================================================================
+
+export const downloadApplications = (tournamentId) =>
+  downloadFile(`/admin/tournaments/${tournamentId}/reports/applications`, 'Заявки.xlsx');
+
+export const downloadProtocol = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/protocol`, 'Протокол.pdf');
+
+export const downloadResults = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/results`, 'Результаты.xlsx');
+
+export const downloadDiplomas = (tournamentId) =>
+  downloadFile(`/reports/tournaments/${tournamentId}/diplomas`, 'Дипломы.pdf');
+
+export const downloadMyDiploma = (tournamentId) =>
+  downloadFile(`/me/diplomas/${tournamentId}`, 'Диплом.pdf');

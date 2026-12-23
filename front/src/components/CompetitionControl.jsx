@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getScoringInfo, generateBracket, recalculateStandings, finishTournament } from '../api';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { getScoringInfo, generateBracket, recalculateStandings, finishTournament, downloadApplications, downloadProtocol, downloadResults, downloadDiplomas } from '../api';
+import DownloadButton from './DownloadButton';
 
 const SYSTEM_LABELS = {
   'Олимпийская': 'Олимпийская система (на выбывание)',
@@ -117,6 +118,18 @@ export default function CompetitionControl({ tournamentId, refreshKey, onChanged
             Завершить соревнование
           </button>
         )}
+      </div>
+
+      <div className="mt-6 pt-4 border-t border-gray-100">
+        <p className="text-sm font-semibold text-gray-700 mb-2">Документы</p>
+        <div className="flex flex-wrap gap-2">
+          <DownloadButton onDownload={() => downloadApplications(tournamentId)}>📄 Заявки (Excel)</DownloadButton>
+          <DownloadButton onDownload={() => downloadProtocol(tournamentId)}>🧾 Протокол (PDF)</DownloadButton>
+          <DownloadButton onDownload={() => downloadResults(tournamentId)}>📊 Результаты (Excel)</DownloadButton>
+          {!info.isTeam && info.status === 'Завершен' && (
+            <DownloadButton onDownload={() => downloadDiplomas(tournamentId)}>🏅 Дипломы призеров (PDF)</DownloadButton>
+          )}
+        </div>
       </div>
 
       <p className="mt-4 text-xs text-gray-400">
