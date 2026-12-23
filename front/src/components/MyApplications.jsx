@@ -1,4 +1,7 @@
 import { formatDate, getApplicationStatusColor, getEventStatusColor } from '../utils/eventUtils';
+import { downloadMyDiploma } from '../api';
+import DownloadButton from './DownloadButton';
+
 
 // Список заявок пользователя: личные и его команд
 export default function MyApplications({ applications, onWithdraw, limit }) {
