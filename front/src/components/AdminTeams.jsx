@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { getAdminTeams, getTrainers, createTeam, assignTeamTrainer, deleteTeam } from '../api';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import AiGenerateButton from './AiGenerateButton';
+
 
 const emptyForm = { name: '', sportId: '', trainerId: '', description: '' };
 
@@ -90,7 +92,16 @@ export default function AdminTeams({ sports }) {
             {trainers.map(t => <option key={t.id} value={t.id}>{trainerLabel(t)}</option>)}
           </select>
         </div>
-        <textarea value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))} rows={2} placeholder="Описание (необязательно)" className={`${inputClass} resize-none`} />
+        <div>
+          <div className="flex justify-end mb-1">
+            <AiGenerateButton
+              currentText={() => form.description}
+              onResult={(text) => setForm(f => ({ ...f, description: text }))}
+              getData={() => ({ type: 'team', title: form.name, sportId: form.sportId, trainerId: form.trainerId })}
+            />
+          </div>
+          <textarea value={form.description} onChange={(e) => setForm(f => ({ ...f, description: e.target.value }))} rows={2} placeholder="Описание (необязательно)" className={`${inputClass} resize-none`} />
+        </div>
         <button type="submit" disabled={busy} className="px-5 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50">Создать команду</button>
       </form>
 

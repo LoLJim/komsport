@@ -8,7 +8,7 @@ const { singleImage, removeImage, replaceImage, clearImage } = require('./upload
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 const { buildProtocolPdf, buildDiplomaPdf, buildResultsXlsx, buildApplicationsXlsx, safeFileName } = require('./reports');
 const { SPORT_RANKS } = require('./constants');
-
+const { isAiAvailable, generateDescription } = require('./ai');
 
 
 const router = express.Router();
@@ -3039,6 +3039,71 @@ router.get('/me/diplomas/:id', requireAuth, async (req, res) => {
         if (!participant) return res.status(403).json({ error: 'Дипломы доступны участникам' });
         const { buffer, name } = await buildDiplomaPdf(req.params.id, participant.id_Участника);
         sendDownload(res, buffer, `Диплом — ${name}`, 'pdf');
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+// =====================================================================
+// 13. АДМИН: ГЕНЕРАЦИЯ ОПИСАНИЙ (локальная модель, только в разработке)
+// =====================================================================
+
+router.get('/admin/ai/status', async (req, res) => {
+    //  #swagger.tags = ['AI']
+    //  #swagger.summary = 'Доступна ли генерация описаний'
+    res.json({ enabled: await isAiAvailable() });
+});
+
+router.post('/admin/ai/description', async (req, res) => {
+    //  #swagger.tags = ['AI']
+    //  #swagger.summary = 'Сгенерировать описание соревнования или команды по заполненным полям'
+    //  #swagger.description = 'type: tournament | team. Названия справочников сервер подставляет сам по ID.'
+    try {
+        const { type } = req.body;
+        const title = String(req.body.title || '').trim();
+        if (!title) return res.status(400).json({ error: 'Сначала заполните название' });
+
+        const sport = req.body.sportId ? await Вид_спорта.findByPk(Number(req.body.sportId)) : null;
+        if (!sport) return res.status(400).json({ error: 'Сначала выберите вид спорта' });
+
+        let text;
+        if (type === 'tournament') {
+            const competitionType = req.body.competitionTypeId ? await Тип_соревнования.findByPk(Number(req.body.competitionTypeId)) : null;
+            // При редактировании подставляем категории зачета
+            const categories = req.body.tournamentId
+                ? await Категория.findAll({ where: { id_Соревнования: Number(req.body.tournamentId) }, attributes: ['Название'] })
+                : [];
+            const date = req.body.date ? req.body.date.split('-').reverse().join('.') : null;
+            const max = Number(req.body.maxParticipants) || 0;
+
+            text = await generateDescription('Напиши описание спортивного соревнования для страницы мероприятия.', [
+                ['Название', title],
+                ['Вид спорта', sport.Название_вида],
+                ['Тип соревнования', competitionType?.Название_типа],
+                ['Формат участия', req.body.format],
+                ['Дата', date],
+                ['Время начала', req.body.time],
+                ['Место', req.body.location],
+                ['Ограничение по возрасту', req.body.ageLimit],
+                ['Максимум участников', max > 0 ? max : null],
+                ['Категории зачета', categories.map(c => c.Название).join(', ')]
+            ]);
+        } else if (type === 'team') {
+            const trainer = req.body.trainerId
+                ? await Тренер.findByPk(Number(req.body.trainerId), { include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }] })
+                : null;
+
+            text = await generateDescription('Напиши короткое описание спортивной команды для ее страницы на сайте.', [
+                ['Название команды', title],
+                ['Вид спорта', sport.Название_вида],
+                ['Тренер', trainer?.Пользователь ? `${trainer.Пользователь.Имя} ${trainer.Пользователь.Фамилия}` : null]
+            ]);
+        } else {
+            return res.status(400).json({ error: 'type: tournament или team' });
+        }
+
+        res.json({ text });
     } catch (error) {
         sendError(res, error);
     }

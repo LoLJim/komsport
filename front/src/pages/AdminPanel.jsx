@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import AiGenerateButton from '../components/AiGenerateButton';
 import { Link, useNavigate } from 'react-router-dom';
 import EventCard from '../components/EventCard';
 import AccountSettings from '../components/AccountSettings';
@@ -45,6 +46,9 @@ export default function AdminPanel() {
   const [competitionTypes, setCompetitionTypes] = useState([]);
   const [judgeCandidate, setJudgeCandidate] = useState(null); // пользователь, которого назначают судьей
   const [judgeForm, setJudgeForm] = useState({ sportId: '', category: '' });
+  const tournamentFormRef = useRef(null);
+  const descriptionRef = useRef(null);
+
 
 
   // 2. Загрузка всех данных
@@ -557,7 +561,7 @@ export default function AdminPanel() {
             <button onClick={() => setIsModalOpen(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-700">✕</button>
             <h2 className="text-xl font-bold text-gray-900 mb-6">{editingTournament ? 'Редактирование' : 'Создание'} турнира</h2>
             
-            <form onSubmit={handleSaveTournament} className="space-y-4">
+            <form ref={tournamentFormRef} onSubmit={handleSaveTournament} className="space-y-4">
               <div><label className="block mb-1 text-sm font-medium text-gray-700">Название</label><input name="title" required type="text" defaultValue={editingTournament?.title || ''} className="w-full px-3 py-2 border rounded-lg" /></div>
               <div>
                 <label className="block mb-1 text-sm font-medium text-gray-700">Изображение</label>
@@ -582,8 +586,32 @@ export default function AdminPanel() {
                 )}
               </div>
 
-              <div><label className="block mb-1 text-sm font-medium text-gray-700">Описание</label><textarea name="description" rows={3} defaultValue={editingTournament?.description || ''} className="w-full px-3 py-2 border rounded-lg resize-none" /></div>
-
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-sm font-medium text-gray-700">Описание</label>
+                  <AiGenerateButton
+                    currentText={() => descriptionRef.current?.value}
+                    onResult={(text) => { descriptionRef.current.value = text; }}
+                    getData={() => {
+                      const f = tournamentFormRef.current.elements;
+                      return {
+                        type: 'tournament',
+                        tournamentId: editingTournament?.id,
+                        title: f.title.value,
+                        sportId: f.sportTypeId.value,
+                        competitionTypeId: f.competitionTypeId.value,
+                        format: f.format.value,
+                        date: f.startDate.value,
+                        time: f.time.value,
+                        location: f.location.value,
+                        maxParticipants: f.maxTeams.value,
+                        ageLimit: editingTournament?.ageLimit
+                      };
+                    }}
+                  />
+                </div>
+                <textarea ref={descriptionRef} name="description" rows={3} defaultValue={editingTournament?.description || ''} className="w-full px-3 py-2 border rounded-lg resize-none" />
+              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>

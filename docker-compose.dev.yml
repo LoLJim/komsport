@@ -56,9 +56,12 @@ services:
       - MAIL_FROM=Комспорт <no-reply@komsport.local>
       - APP_URL=http://localhost:5173
       - SESSION_SECRET=замените-на-длинную-случайную-строку
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=qwen2.5:1.5b
     depends_on:
       - postgres
       - mailpit
+      - ollama
     restart: always
     networks:
       - sports_network
@@ -98,9 +101,33 @@ services:
         - action: rebuild
           path: ./front/package.json
 
+    # Локальная языковая модель для генерации описаний (только для разработки)
+  ollama:
+    image: ollama/ollama
+    container_name: sports_ollama
+    volumes:
+      - ollama_data:/root/.ollama   # скачанная модель не загружается заново
+    networks:
+      - sports_network
+
+  # Однократно скачивает модель и завершается
+  ollama-pull:
+    image: ollama/ollama
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint: ["ollama", "pull", "qwen2.5:1.5b"]
+    depends_on:
+      - ollama
+    restart: "no"
+    networks:
+      - sports_network
+
+
 volumes:
   postgres_data:
   uploads_data:
+  ollama_data:
+
 
 networks:
   sports_network:

@@ -629,3 +629,20 @@ export const downloadDiplomas = (tournamentId) =>
 
 export const downloadMyDiploma = (tournamentId) =>
   downloadFile(`/me/diplomas/${tournamentId}`, 'Диплом.pdf');
+
+
+// =====================================================================
+// 12. ГЕНЕРАЦИЯ ОПИСАНИЙ (АДМИН)
+// =====================================================================
+
+export const getAiStatus = async () => {
+  return apiRequest('/admin/ai/status', { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { type: 'tournament'|'team', title, sportId, ...остальные поля формы }
+ * @returns {Promise<Object>} { text }
+ */
+export const generateDescription = async (data) => {
+  return apiRequest('/admin/ai/description', { method: 'POST', body: JSON.stringify(data) });
+};
