@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { register } from '../api'; // <-- Наш API
 import ResendVerificationButton from '../components/ResendVerificationButton';
+import PasswordField from '../components/PasswordField';
+import { validatePassword } from '../utils/passwordUtils';
+
 
 export default function Register() {
   const [formData, setFormData] = useState({
@@ -20,7 +23,8 @@ export default function Register() {
     e.preventDefault();
     setError(null);
 
-    if (formData.password !== formData.confirmPassword) return setError('Пароли не совпадают');
+    const passwordError = validatePassword(formData.password, { email: formData.email, confirm: formData.confirmPassword });
+    if (passwordError) return setError(passwordError);
     if (!agreeTerms) return setError('Необходимо согласиться с правилами');
 
     setLoading(true);
@@ -91,14 +95,11 @@ export default function Register() {
             <label className="block mb-1.5 text-sm font-medium text-gray-700">Email</label>
             <input name="email" type="email" value={formData.email} onChange={handleChange} required placeholder="name@company.ru" className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
           </div>
-          <div>
-            <label className="block mb-1.5 text-sm font-medium text-gray-700">Пароль</label>
-            <input name="password" type="password" value={formData.password} onChange={handleChange} required minLength={6} autoComplete="new-password" placeholder="Не короче 6 символов" className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
-          </div>
-          <div>
-            <label className="block mb-1.5 text-sm font-medium text-gray-700">Подтвердите пароль</label>
-            <input name="confirmPassword" type="password" value={formData.confirmPassword} onChange={handleChange} required minLength={6} autoComplete="new-password" placeholder="••••••••" className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
-          </div>
+          <PasswordField label="Пароль" name="password" value={formData.password} onChange={handleChange} showRules />
+          <PasswordField label="Подтвердите пароль" name="confirmPassword" value={formData.confirmPassword} onChange={handleChange} />
+          {formData.confirmPassword && formData.password !== formData.confirmPassword && (
+            <p className="-mt-2 text-xs text-red-600">Пароли не совпадают</p>
+          )}
           <div>
             <label className="block mb-1.5 text-sm font-medium text-gray-700">Роль</label>
             <select name="role" value={formData.role} onChange={handleChange} className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 appearance-none">

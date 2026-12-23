@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { login } from '../api'; // <-- Наш API
 import ResendVerificationButton from '../components/ResendVerificationButton';
 import { getHomeByRole } from '../utils/authUtils';
+import PasswordField from '../components/PasswordField';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -66,18 +67,13 @@ export default function Login() {
               className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" 
             />
           </div>
-          <div>
-            <label className="block mb-2 text-sm font-medium text-gray-700">Пароль</label>
-            <input 
-              type="password" 
-              placeholder="••••••••" 
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" 
-            />
-          </div>
+          <PasswordField
+            label="Пароль"
+            name="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
           <button 
             type="submit"
             disabled={loading}

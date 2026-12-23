@@ -5,7 +5,7 @@ import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, 
   updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
   getSports, getCompetitionTypes, adminVerifyEmail, 
-  uploadTournamentImage, deleteTournamentImage } from '../api';
+  uploadTournamentImage, deleteTournamentImage, updateUserRank } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 import TournamentApplications from '../components/TournamentApplications';
@@ -13,6 +13,7 @@ import CabinetMobileNav from '../components/CabinetMobileNav';
 import AdminTeams from '../components/AdminTeams';
 import { useConfirm } from '../context/ConfirmContext';
 import { validateImageFile, MAX_IMAGE_MB } from '../utils/uploadUtils';
+import { SPORT_RANKS } from '../utils/constants';
 
 
 
@@ -66,7 +67,8 @@ export default function AdminPanel() {
         email: u.Email,
         emailVerified: u.Email_Подтвержден,
         role: u.Роль,
-        status: u.Статус_пользователя || 'Активен'
+        status: u.Статус_пользователя || 'Активен',
+        rank: u.Участник?.Спортивный_разряд || ''
       })));
 
 
@@ -124,6 +126,23 @@ export default function AdminPanel() {
           await updateUserStatus(user.id, newStatus);
           await fetchAllData(); // Обновляем список
           showToast(`Пользователь ${newStatus === 'Активен' ? 'разблокирован' : 'заблокирован'}`, 'success');
+      } catch (err) {
+          showToast('Ошибка: ' + err.message, 'error');
+      }
+  };
+
+
+  const handleRankChange = async (user, rank) => {
+      const ok = await confirm({
+          title: 'Изменить разряд?',
+          message: `${user.name}: ${user.rank || 'без разряда'} → ${rank || 'без разряда'}`,
+          confirmText: 'Изменить'
+      });
+      if (!ok) return; // выпадающий список вернется к значению из usersList
+      try {
+          const result = await updateUserRank(user.id, rank || null);
+          await fetchAllData();
+          showToast(result.message, 'success');
       } catch (err) {
           showToast('Ошибка: ' + err.message, 'error');
       }
@@ -396,6 +415,7 @@ export default function AdminPanel() {
                               <tr className="border-b text-sm text-gray-500">
                                   <th className="pb-3">Пользователь</th>
                                   <th className="pb-3">Роль</th>
+                                  <th className="pb-3">Разряд</th>
                                   <th className="pb-3">Статус</th>
                                   <th className="pb-3 text-right">Действия</th>
                               </tr>
@@ -414,6 +434,23 @@ export default function AdminPanel() {
                                           )}
                                       </td>
                                       <td className="py-4 text-sm text-gray-600">{u.role}</td>
+                                      <td className="py-4">
+                                          {u.isParticipant ? (
+                                              <select
+                                                  value={u.rank}
+                                                  onChange={(e) => handleRankChange(u, e.target.value)}
+                                                  className="px-2 py-1.5 border rounded-lg text-sm bg-white"
+                                              >
+                                                  <option value="">Без разряда</option>
+                                                  {/* Значение не из списка (старые данные) тоже показываем */}
+                                                  {[...new Set([...(u.rank ? [u.rank] : []), ...SPORT_RANKS])].map(r => (
+                                                      <option key={r} value={r}>{r}</option>
+                                                  ))}
+                                              </select>
+                                          ) : (
+                                              <span className="text-sm text-gray-400">—</span>
+                                          )}
+                                      </td>
                                       <td className="py-4">
                                           <span className={`px-2 py-1 rounded text-xs font-medium ${u.status === 'Заблокирован' ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'}`}>
                                               {u.status}

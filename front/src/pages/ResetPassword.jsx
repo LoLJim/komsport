@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { resetPassword } from '../api';
+import PasswordField from '../components/PasswordField';
+import { validatePassword } from '../utils/passwordUtils';
+
 
 export default function ResetPassword() {
   const { token } = useParams();
@@ -13,7 +16,8 @@ export default function ResetPassword() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
-    if (password !== confirm) return setError('Пароли не совпадают');
+    const passwordError = validatePassword(password, { confirm });
+    if (passwordError) return setError(passwordError);
 
     setLoading(true);
     try {
@@ -26,9 +30,6 @@ export default function ResetPassword() {
       setLoading(false);
     }
   };
-
-  const inputClass = 'w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500';
-
   return (
     <div className="flex items-center justify-center min-h-[80vh] bg-gray-50 px-4">
       <div className="w-full max-w-md p-8 bg-white border border-gray-100 rounded-2xl shadow-sm">
@@ -42,14 +43,8 @@ export default function ResetPassword() {
         )}
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div>
-            <label className="block mb-1.5 text-sm font-medium text-gray-700">Новый пароль</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} autoComplete="new-password" className={inputClass} />
-          </div>
-          <div>
-            <label className="block mb-1.5 text-sm font-medium text-gray-700">Повторите пароль</label>
-            <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={6} autoComplete="new-password" className={inputClass} />
-          </div>
+          <PasswordField label="Новый пароль" value={password} onChange={(e) => setPassword(e.target.value)} showRules />
+          <PasswordField label="Повторите пароль" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           <button
             type="submit"
             disabled={loading}

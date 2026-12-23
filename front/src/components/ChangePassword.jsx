@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { changePassword } from '../api';
+import PasswordField from './PasswordField';
+import { validatePassword } from '../utils/passwordUtils';
+
 
 // Блок смены пароля для любого личного кабинета
 export default function ChangePassword() {
@@ -13,8 +16,9 @@ export default function ChangePassword() {
     e.preventDefault();
     setMessage(null);
 
-    if (form.next !== form.confirm) {
-      setMessage({ type: 'error', text: 'Новые пароли не совпадают' });
+    const passwordError = validatePassword(form.next, { confirm: form.confirm, current: form.current });
+    if (passwordError) {
+      setMessage({ type: 'error', text: passwordError });
       return;
     }
 
@@ -45,18 +49,9 @@ export default function ChangePassword() {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block mb-1.5 text-sm font-medium text-gray-700">Текущий пароль</label>
-          <input name="current" type="password" value={form.current} onChange={handleChange} required autoComplete="current-password" className={inputClass} />
-        </div>
-        <div>
-          <label className="block mb-1.5 text-sm font-medium text-gray-700">Новый пароль</label>
-          <input name="next" type="password" value={form.next} onChange={handleChange} required minLength={6} autoComplete="new-password" className={inputClass} />
-        </div>
-        <div>
-          <label className="block mb-1.5 text-sm font-medium text-gray-700">Повторите новый пароль</label>
-          <input name="confirm" type="password" value={form.confirm} onChange={handleChange} required minLength={6} autoComplete="new-password" className={inputClass} />
-        </div>
+        <PasswordField label="Текущий пароль" name="current" value={form.current} onChange={handleChange} autoComplete="current-password" />
+        <PasswordField label="Новый пароль" name="next" value={form.next} onChange={handleChange} showRules />
+        <PasswordField label="Повторите новый пароль" name="confirm" value={form.confirm} onChange={handleChange} />
         <button
           type="submit"
           disabled={saving}

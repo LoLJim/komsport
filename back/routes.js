@@ -7,6 +7,8 @@ const { loadSetup, sideKeys, matchOutcome, parseResultValue, placeIntoNext, gene
 const { singleImage, removeImage, replaceImage, clearImage } = require('./upload');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 const { buildProtocolPdf, buildDiplomaPdf, buildResultsXlsx, buildApplicationsXlsx, safeFileName } = require('./reports');
+const { SPORT_RANKS } = require('./constants');
+
 
 
 const router = express.Router();
@@ -98,9 +100,13 @@ const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 // Возвращает текст ошибки или null, если пароль подходит
-const validatePassword = (password) => {
-    if (!password || password.length < 6) return 'Пароль должен быть не короче 6 символов';
-    if (password.length > 72) return 'Пароль должен быть не длиннее 72 символов'; // ограничение bcrypt
+// Возвращает текст ошибки или null, если пароль подходит. Правила совпадают с front/src/utils/passwordUtils.js
+const validatePassword = (password, email = '') => {
+    if (typeof password !== 'string' || password.length < 8) return 'Пароль должен быть не короче 8 символов';
+    if (Buffer.byteLength(password, 'utf8') > 72) return 'Пароль слишком длинный'; // ограничение bcrypt — 72 байта
+    if (!/\p{L}/u.test(password)) return 'Пароль должен содержать хотя бы одну букву';
+    if (!/\d/.test(password)) return 'Пароль должен содержать хотя бы одну цифру';
+    if (email && password.toLowerCase() === String(email).toLowerCase()) return 'Пароль не должен совпадать с email';
     return null;
 };
 
@@ -608,7 +614,7 @@ router.post('/register', async (req, res) => {
         if (!isValidEmail(email)) {
             return res.status(400).json({ error: 'Некорректный email' });
         }
-        const passwordError = validatePassword(password);
+        const passwordError = validatePassword(password, email);
         if (passwordError) return res.status(400).json({ error: passwordError });
 
         // Самостоятельно можно зарегистрироваться только участником или тренером.
@@ -755,15 +761,12 @@ router.post('/reset-password', async (req, res) => {
     //  #swagger.summary = 'Установка нового пароля по токену из письма'
     try {
         const { token, password } = req.body;
-
-        const passwordError = validatePassword(password);
-        if (passwordError) return res.status(400).json({ error: passwordError });
-
         const record = await findValidToken(token, 'Сброс_пароля');
         if (!record || !record.Пользователь) {
             return res.status(400).json({ error: 'Ссылка недействительна или устарела. Запросите новую.' });
         }
-
+        const passwordError = validatePassword(password, record.Пользователь.Email);
+        if (passwordError) return res.status(400).json({ error: passwordError });
         const user = record.Пользователь;
         const passwordHash = await bcrypt.hash(password, 10);
 
@@ -789,13 +792,17 @@ router.put('/me/password', requireAuth, async (req, res) => {
     try {
         const { currentPassword, newPassword } = req.body;
 
-        const passwordError = validatePassword(newPassword);
+        const passwordError = validatePassword(newPassword, req.user.Email);
         if (passwordError) return res.status(400).json({ error: passwordError });
-
+        
         // req.user загружен без пароля — берем запись целиком
         const user = await Пользователь.findByPk(req.user.id_Пользователя);
         if (!(await bcrypt.compare(currentPassword || '', user.Пароль))) {
             return res.status(400).json({ error: 'Текущий пароль указан неверно' });
+        }
+
+        if (newPassword === currentPassword) {
+            return res.status(400).json({ error: 'Новый пароль должен отличаться от текущего' });
         }
 
         await user.update({ Пароль: await bcrypt.hash(newPassword, 10) });
@@ -1697,13 +1704,16 @@ router.get('/admin/users', async (req, res) => {
     //  #swagger.summary = 'Список всех пользователей'
     try {
         const users = await Пользователь.findAll({
-            attributes: { exclude: ['Пароль'] } // Не отдаем пароли на фронт
+            attributes: { exclude: ['Пароль'] }, // Не отдаем пароли на фронт
+            include: [{ model: Участник, attributes: ['id_Участника', 'Спортивный_разряд'] }],
+            order: [['Фамилия', 'ASC'], ['Имя', 'ASC']]
         });
         res.json(users);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
+
 
 router.get('/admin/judges', async (req, res) => {
     //  #swagger.tags = ['Admin']
@@ -2154,7 +2164,7 @@ router.delete('/admin/teams/:id', async (req, res) => {
 
 router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
     try {
-        const { firstName, lastName, age, height, weight, rank, gender, birthDate, disability } = req.body;
+        const { firstName, lastName, age, height, weight, gender, birthDate, disability } = req.body;
 
         if (birthDate && birthDate > todayISO()) {
             return res.status(400).json({ error: 'Дата рождения не может быть в будущем' });
@@ -2175,7 +2185,6 @@ router.put('/profile/:userId', requireSelfOrAdmin, async (req, res) => {
             const updates = {
                 Рост: height ? parseInt(height) : participant.Рост,
                 Вес: weight ? parseInt(weight) : participant.Вес,
-                Спортивный_разряд: rank || participant.Спортивный_разряд,
                 Пол: gender || participant.Пол
             };
             // Возраст считаем от даты рождения — так он не устаревает
@@ -2840,6 +2849,26 @@ router.put('/admin/users/:id/status', async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
+router.put('/admin/users/:id/rank', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить спортивный разряд участника'
+    try {
+        const rank = req.body.rank || null; // пусто — без разряда
+        if (rank && !SPORT_RANKS.includes(rank)) {
+            return res.status(400).json({ error: 'Недопустимый разряд' });
+        }
+
+        const participant = await Участник.findOne({ where: { id_Пользователя: req.params.id } });
+        if (!participant) return res.status(404).json({ error: 'Пользователь не является участником' });
+
+        await participant.update({ Спортивный_разряд: rank });
+        res.json({ message: rank ? `Разряд изменен: ${rank}` : 'Разряд снят' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
 
 router.put('/admin/users/:id/verify-email', async (req, res) => {
     //  #swagger.tags = ['Admin']

@@ -196,7 +196,6 @@ export default function Profile() {
         disability: draftData.disability,
         height: draftData.height,
         weight: draftData.weight,
-        rank: draftData.rank,
         gender: draftData.gender
       });
 
@@ -333,8 +332,11 @@ export default function Profile() {
                         <p className="font-medium text-gray-900">{profileData.weight ? `${profileData.weight} кг` : notSet()}</p>
                       </div>
                       <div>
-                        <p className="text-gray-500 mb-1">Спортивный ранг</p>
-                        <p className="font-medium text-gray-900">{profileData.rank || notSet()}</p>
+                        <label className="block mb-1.5 text-sm font-medium text-gray-700">Спортивный разряд</label>
+                        <div className="px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-gray-700">
+                          {profileData.rank || 'Без разряда'}
+                        </div>
+                        <p className="mt-1 text-xs text-gray-400">Разряд подтверждает и изменяет администратор.</p>
                       </div>
                       {profileData.disability && (
                         <div>

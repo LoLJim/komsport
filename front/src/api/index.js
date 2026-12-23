@@ -404,6 +404,17 @@ export const deleteUser = async (userId) => {
 };
 
 
+/**
+ * Изменить спортивный разряд участника (null — без разряда)
+ */
+export const updateUserRank = async (userId, rank) => {
+  return apiRequest(`/admin/users/${userId}/rank`, {
+    method: 'PUT',
+    body: JSON.stringify({ rank }),
+  });
+};
+
+
 // =====================================================================
 // 8. ЗАЧЕТ, СЕТКА, РЕЗУЛЬТАТЫ
 // =====================================================================
