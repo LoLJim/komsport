@@ -68,6 +68,7 @@ export default function AdminPanel() {
         emailVerified: u.Email_Подтвержден,
         role: u.Роль,
         status: u.Статус_пользователя || 'Активен',
+        isParticipant: Boolean(u.Участник),
         rank: u.Участник?.Спортивный_разряд || ''
       })));
 
