@@ -256,11 +256,15 @@ export default function Profile() {
         <div>
           <div className="h-16 flex items-center px-6 border-b border-gray-100">
             <Link to="/" className="flex items-center gap-2">
-              <div className="flex items-center justify-center w-7 h-7 bg-blue-600 rounded-md">
-                <span className="text-sm font-bold text-white">A</span>
-              </div>
-              <span className="text-lg font-bold text-gray-900">Комспорт</span>
-            </Link>
+          <span className="inline-block h-7 w-auto overflow-hidden rounded-md">
+            <img
+              src="/images/logo.png"
+              alt="Комспорт"
+              className="h-7 w-auto object-contain"
+            />
+          </span>
+          <span className="text-lg font-bold text-gray-900">Комспорт</span>
+        </Link>
           </div>
 
           <div className="p-6">

@@ -38,10 +38,16 @@ export default function Login() {
     <div className="flex items-center justify-center min-h-screen bg-gray-50 px-4 py-12 relative">
       <Link to="/" className="absolute top-6 right-6 text-2xl text-gray-400 hover:text-gray-700 transition-colors" title="Вернуться на главную">✕</Link>
       <div className="w-full max-w-md p-8 bg-white border border-gray-100 rounded-2xl shadow-sm">
-        <div className="flex items-center gap-2 mb-8">
-          <div className="flex items-center justify-center w-8 h-8 bg-blue-600 rounded-md"><span className="text-sm font-bold text-white">A</span></div>
-          <span className="text-xl font-bold text-gray-900">Комспорт</span>
-        </div>
+        <Link to="/" className="flex items-center gap-2">
+          <span className="inline-block h-7 w-auto overflow-hidden rounded-md">
+            <img
+              src="/images/logo.png"
+              alt="Комспорт"
+              className="h-7 w-auto object-contain"
+            />
+          </span>
+          <span className="text-lg font-bold text-gray-900">Комспорт</span>
+        </Link>
         <h1 className="mb-2 text-3xl font-bold text-gray-900">Вход в систему</h1>
         <p className="mb-8 text-sm text-gray-500">Войдите, чтобы управлять командой, следить за турнирами и открывать новые возможности.</p>
 

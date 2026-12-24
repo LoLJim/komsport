@@ -7,10 +7,17 @@ export default function Footer() {
         
         <div className="flex flex-col md:flex-row justify-between mb-12 gap-10">
           {/* Левая часть (Логотип и описание) */}
+          
           <div className="max-w-xs">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="flex items-center justify-center w-8 h-8 font-bold bg-blue-600 rounded-md">A</div>
-              <span className="text-xl font-bold tracking-wide">Комспорт</span>
+            <div className="flex items-center gap-2">
+                <span className="inline-block h-7 w-auto overflow-hidden rounded-md">
+                <img
+                  src="/images/logo.png"
+                  alt="Комспорт"
+                  className="h-7 w-auto object-contain"
+                />
+              </span>
+              <span className="text-lg font-bold text-gray-900">Комспорт</span>
             </div>
             <p className="text-sm leading-relaxed text-gray-400">
               Портал для любительского спорта. Новости, турниры и результаты со всех уголков города.
