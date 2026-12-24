@@ -130,7 +130,7 @@ export default function EventModal({ event, onClose, onChanged }) {
     // --- Индивидуальное соревнование ---
     if (!event.isTeam) {
       if (user.Роль !== 'Участник') {
-        return <p className="text-sm text-gray-500">Личную заявку подают участники.</p>;
+        return <p className="text-sm text-red-500">Личную заявку подают участники.</p>;
       }
       if (myApplication) {
         return (
@@ -142,7 +142,7 @@ export default function EventModal({ event, onClose, onChanged }) {
           </div>
         );
       }
-      if (closedReason) return <p className="text-sm text-gray-500">{closedReason}</p>;
+      if (closedReason) return <p className="text-sm text-gray-900">{closedReason}</p>;
       return primaryButton('Подать заявку', () => runAction(() => registerForTournament(event.id)));
     }
 
