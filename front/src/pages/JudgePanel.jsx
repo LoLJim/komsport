@@ -10,6 +10,8 @@ import MatchTimer from '../components/MatchTimer';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatDate } from '../utils/eventUtils';
 import { formatScore } from '../components/Bracket';
+import Avatar from '../components/Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
 
 
 export default function JudgePanel() {
@@ -21,6 +23,7 @@ export default function JudgePanel() {
   const [loading, setLoading] = useState(true);
   const [judgeName, setJudgeName] = useState({ firstName: '', lastName: '' });
   const [judgeId, setJudgeId] = useState(null);
+  const [avatar, setAvatar] = useState(null);
   
     // Состояние для редактируемого протокола (таймер управляется отдельно, на сервере)
   const [protocolData, setProtocolData] = useState({
@@ -47,7 +50,7 @@ export default function JudgePanel() {
       try {
         const me = await getMe();
         setJudgeName({ firstName: me.Имя, lastName: me.Фамилия });
-        
+        setAvatar(me.Аватар || null);
         const roleInfo = await getUserRoleInfo(me.id_Пользователя);
         if (!roleInfo.judgeId) {
           // Не подставляем чужой ID — показываем пустое расписание
@@ -282,9 +285,11 @@ export default function JudgePanel() {
           </div>
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
-              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">
-                {judgeName.firstName?.[0] || 'А'}{judgeName.lastName?.[0] || 'И'}
-              </div>
+              <Avatar
+                  src={uploadUrl(avatar)}
+                  name={`${judgeName.firstName} ${judgeName.lastName}`.trim()}
+                  size="lg"
+                />
               <div>
                 <h3 className="font-semibold text-gray-900 text-sm">{judgeName.firstName} {judgeName.lastName}</h3>
                 <p className="text-xs text-gray-500">Судья</p>

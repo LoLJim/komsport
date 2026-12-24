@@ -15,6 +15,8 @@ import AdminTeams from '../components/AdminTeams';
 import { useConfirm } from '../context/ConfirmContext';
 import { validateImageFile, MAX_IMAGE_MB } from '../utils/uploadUtils';
 import { SPORT_RANKS } from '../utils/constants';
+import Avatar from '../components/Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
 
 
 
@@ -26,6 +28,7 @@ export default function AdminPanel() {
   
   const [activeTab, setActiveTab] = useState('dashboard');
   const [adminName, setAdminName] = useState({ firstName: '', lastName: '' });
+  const [avatar, setAvatar] = useState(null);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState(null);
@@ -107,6 +110,7 @@ export default function AdminPanel() {
           return;
         }
         setAdminName({ firstName: me.Имя, lastName: me.Фамилия });
+        setAvatar(me.Аватар || null);
         setAccessChecked(true);
         await fetchAllData();
       } catch (err) {
@@ -346,9 +350,11 @@ export default function AdminPanel() {
           </div>
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
-              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-gray-800 rounded-full">
-                {adminName.firstName?.[0] || 'А'}{adminName.lastName?.[0] || 'Д'}
-              </div>
+              <Avatar
+                src={uploadUrl(avatar)}
+                name={`${adminName.firstName} ${adminName.lastName}`.trim()}
+                size="lg"
+              />
               <div>
                 <h3 className="font-semibold text-gray-900 text-sm">{adminName.firstName} {adminName.lastName}</h3>
                 <p className="text-xs text-gray-500">Полный доступ</p>

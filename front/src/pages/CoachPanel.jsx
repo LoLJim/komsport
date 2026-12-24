@@ -9,6 +9,8 @@ import MyApplications from '../components/MyApplications';
 import TeamManager from '../components/TeamManager';
 import { getHomeByRole } from '../utils/authUtils';
 import { useConfirm } from '../context/ConfirmContext';
+import Avatar from '../components/Avatar';
+import { uploadUrl } from '../utils/uploadUtils';
 
 const menuItems = [
   { id: 'teams', label: 'Мои команды', icon: '🛡️' },
@@ -28,6 +30,7 @@ export default function CoachPanel() {
   const [sports, setSports] = useState([]);
   const [applications, setApplications] = useState({ participant: [], teams: [] });
   const [selectedTeamId, setSelectedTeamId] = useState(null);
+  const [avatar, setAvatar] = useState(null);
   const [coachForm, setCoachForm] = useState({ organization: '', experience: '', sportId: '' });
   const confirm = useConfirm();
 
@@ -43,6 +46,7 @@ export default function CoachPanel() {
           return;
         }
         setCoachName({ firstName: me.Имя, lastName: me.Фамилия });
+        setAvatar(me.Аватар || null);
         const [, sportsData, coachData] = await Promise.all([loadTeams(), getSports(), getCoachProfile(), loadApplications()]);
         setSports(sportsData);
         setCoachForm(coachData);
@@ -121,7 +125,11 @@ export default function CoachPanel() {
           </div>
           <div className="p-4">
             <div className="flex items-center gap-3 mb-6 px-2">
-              <div className="flex items-center justify-center w-10 h-10 text-sm font-bold text-white bg-green-600 rounded-full">{initials}</div>
+              <Avatar
+                              src={uploadUrl(avatar)}
+                              name={`${adminName.firstName} ${adminName.lastName}`.trim()}
+                              size="lg"
+              />
               <div>
                 <h3 className="font-semibold text-gray-900 text-sm">{coachName.firstName} {coachName.lastName}</h3>
                 <p className="text-xs text-gray-500">Тренер</p>
