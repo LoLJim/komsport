@@ -127,7 +127,7 @@ export default function CoachPanel() {
             <div className="flex items-center gap-3 mb-6 px-2">
               <Avatar
                               src={uploadUrl(avatar)}
-                              name={`${adminName.firstName} ${adminName.lastName}`.trim()}
+                              name={`${coachName.firstName} ${coachName.lastName}`.trim()}
                               size="lg"
               />
               <div>
