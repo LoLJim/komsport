@@ -17,7 +17,7 @@ export default function Footer() {
                   className="h-7 w-auto object-contain"
                 />
               </span>
-              <span className="text-lg font-bold text-gray-900">Комспорт</span>
+              <span className="text-xl font-bold tracking-wide">Комспорт</span>
             </div>
             <p className="text-sm leading-relaxed text-gray-400">
               Портал для любительского спорта. Новости, турниры и результаты со всех уголков города.
