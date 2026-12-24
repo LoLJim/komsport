@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getTournamentById, getStandings, getBracket } from '../api';
+import { getTournamentById, getStandings, getBracket, downloadProtocol, downloadResults } from '../api';
+import DownloadButton from '../components/DownloadButton';
 import { BracketNode, MatchCard, formatScore } from '../components/Bracket';
 import { formatDate, getEventStatusColor } from '../utils/eventUtils';
 import { uploadUrl } from '../utils/uploadUtils';
@@ -122,6 +123,13 @@ export default function TournamentDetails() {
           <h1 className="text-3xl font-bold text-gray-900 mb-2">{tournament.Название}</h1>
           <p className="text-gray-500">{formatDate(tournament.Дата_проведения)}{tournament.Адрес ? ` • ${tournament.Адрес}` : ''}</p>
           {tournament.Описание && <p className="text-gray-500 mt-2">{tournament.Описание}</p>}
+
+          {!needAuth && (
+            <div className="flex flex-wrap gap-2 mt-4">
+              <DownloadButton onDownload={() => downloadProtocol(id)}>🧾 Протокол (PDF)</DownloadButton>
+              <DownloadButton onDownload={() => downloadResults(id)}>📊 Результаты (Excel)</DownloadButton>
+            </div>
+          )}
         </div>
 
         {needAuth ? (
