@@ -137,7 +137,7 @@ export default function EventModal({ event, onClose, onChanged }) {
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-gray-600">Ваша заявка:</span>
             {statusBadge(myApplication.status)}
-            {myApplication.categoryName && <span className="text-sm text-gray-600">Категория: {myApplication.categoryName}</span>}
+            {myApplication.categoryName && <span className="text-sm text-gray-900">Категория: {myApplication.categoryName}</span>}
             {canWithdraw && withdrawButton(() => runAction(() => withdrawFromTournament(event.id)))}
           </div>
         );
@@ -148,7 +148,7 @@ export default function EventModal({ event, onClose, onChanged }) {
 
     // --- Командное соревнование ---
     if (myTeams.length === 0) {
-      return <p className="text-sm text-gray-500">Заявку на командное соревнование подает тренер или капитан команды.</p>;
+      return <p className="text-sm text-gray-900">Заявку на командное соревнование подает тренер или капитан команды.</p>;
     }
 
     return (
