@@ -6,7 +6,7 @@ import AccountSettings from '../components/AccountSettings';
 import { getMe, logoutUser, getEvents, createTournament, 
   updateTournament, deleteTournament, getUsers, getJudges, updateUserStatus, deleteUser,
   getSports, getCompetitionTypes, adminVerifyEmail, 
-  uploadTournamentImage, deleteTournamentImage, updateUserRank, makeJudge } from '../api';
+  uploadTournamentImage, deleteTournamentImage, updateUserRank, makeJudge, makeTrainer } from '../api';
 import { formatEvent, formatDate } from '../utils/eventUtils';
 import { useToast } from '../context/ToastContext';
 import TournamentApplications from '../components/TournamentApplications';
@@ -51,6 +51,8 @@ export default function AdminPanel() {
   const [sportsList, setSportsList] = useState([]);
   const [competitionTypes, setCompetitionTypes] = useState([]);
   const [judgeCandidate, setJudgeCandidate] = useState(null); // пользователь, которого назначают судьей
+  const [trainerCandidate, setTrainerCandidate] = useState(null); // пользователь, которого назначают тренером
+  const [trainerForm, setTrainerForm] = useState({ sportId: '', organization: '', experience: '' });
   const [judgeForm, setJudgeForm] = useState({ sportId: '', category: '' });
   const tournamentFormRef = useRef(null);
   const descriptionRef = useRef(null);
@@ -150,6 +152,28 @@ export default function AdminPanel() {
       setJudgeForm({ sportId: '', category: '' });
       setJudgeCandidate(user);
   };
+
+  const openMakeTrainer = (user) => {
+      setTrainerForm({ sportId: '', organization: '', experience: '' });
+      setTrainerCandidate(user);
+  };
+
+  const handleMakeTrainer = async (e) => {
+      e.preventDefault();
+      try {
+          const result = await makeTrainer(trainerCandidate.id, {
+              sportId: trainerForm.sportId ? Number(trainerForm.sportId) : null,
+              organization: trainerForm.organization,
+              experience: trainerForm.experience
+          });
+          setTrainerCandidate(null);
+          await fetchAllData();
+          showToast(result.message, 'success');
+      } catch (err) {
+          showToast('Ошибка: ' + err.message, 'error');
+      }
+  };
+
 
   const handleMakeJudge = async (e) => {
       e.preventDefault();
@@ -512,6 +536,23 @@ export default function AdminPanel() {
                                           >
                                           {u.status === 'Заблокирован' ? 'Разблокировать' : 'Заблокировать'}
                                           </button>
+                                            {u.role === 'Участник' && u.status === 'Активен' && (
+                                              <button
+                                                  onClick={() => openMakeTrainer(u)}
+                                                  className="px-3 py-1 text-xs font-medium rounded mr-2 text-green-700 bg-green-50 hover:bg-green-100"
+                                              >
+                                                  Назначить тренером
+                                              </button>
+                                          )}
+
+                                            {(u.role === 'Участник' || u.role === 'Тренер') && u.status === 'Активен' && (
+                                              <button
+                                                  onClick={() => openMakeJudge(u)}
+                                                  className="px-3 py-1 text-xs font-medium rounded mr-2 text-blue-600 bg-blue-50 hover:bg-blue-100"
+                                              >
+                                                  Назначить судьей
+                                              </button>
+                                          )}
                                           <button 
                                               onClick={() => handleDeleteUser(u.id)}
                                               className="px-3 py-1 text-xs font-medium text-red-600 bg-red-50 rounded hover:bg-red-100"
@@ -681,6 +722,116 @@ export default function AdminPanel() {
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {judgeCandidate && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm" onClick={() => setJudgeCandidate(null)}>
+          <form
+            onSubmit={handleMakeJudge}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl space-y-4"
+          >
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">Назначить судьей</h2>
+              <p className="mt-1 text-sm text-gray-500">
+                {judgeCandidate.name} ({judgeCandidate.role.toLowerCase()}) получит кабинет судьи.
+                История выступлений и составы команд сохранятся, но личный кабинет участника или тренера станет недоступен.
+              </p>
+            </div>
+
+            <div>
+              <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>
+              <select
+                value={judgeForm.sportId}
+                onChange={(e) => setJudgeForm(f => ({ ...f, sportId: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-lg bg-white"
+              >
+                <option value="">Не указан</option>
+                {sportsList.map(s => <option key={s.id_Вида_Спорта} value={s.id_Вида_Спорта}>{s.Название_вида}</option>)}
+              </select>
+            </div>
+
+            <div>
+              <label className="block mb-1 text-sm font-medium text-gray-700">Судейская категория</label>
+              <select
+                value={judgeForm.category}
+                onChange={(e) => setJudgeForm(f => ({ ...f, category: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-lg bg-white"
+              >
+                <option value="">Не указана</option>
+                {JUDGE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-3">
+              <button type="button" onClick={() => setJudgeCandidate(null)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">
+                Отмена
+              </button>
+              <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700">
+                Назначить
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {trainerCandidate && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm" onClick={() => setTrainerCandidate(null)}>
+          <form
+            onSubmit={handleMakeTrainer}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl space-y-4"
+          >
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">Назначить тренером</h2>
+              <p className="mt-1 text-sm text-gray-500">
+                {trainerCandidate.name} получит кабинет тренера. История выступлений сохранится.
+                Команды назначаются во вкладке «Команды».
+              </p>
+            </div>
+
+            <div>
+              <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>
+              <select
+                value={trainerForm.sportId}
+                onChange={(e) => setTrainerForm(f => ({ ...f, sportId: e.target.value }))}
+                className="w-full px-3 py-2 border rounded-lg bg-white"
+              >
+                <option value="">Не указан</option>
+                {sportsList.map(s => <option key={s.id_Вида_Спорта} value={s.id_Вида_Спорта}>{s.Название_вида}</option>)}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block mb-1 text-sm font-medium text-gray-700">Стаж, лет</label>
+                <input
+                  type="number" min="0" max="80"
+                  value={trainerForm.experience}
+                  onChange={(e) => setTrainerForm(f => ({ ...f, experience: e.target.value }))}
+                  className="w-full px-3 py-2 border rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block mb-1 text-sm font-medium text-gray-700">Организация</label>
+                <input
+                  value={trainerForm.organization}
+                  onChange={(e) => setTrainerForm(f => ({ ...f, organization: e.target.value }))}
+                  placeholder="СШОР №1"
+                  className="w-full px-3 py-2 border rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end gap-3">
+              <button type="button" onClick={() => setTrainerCandidate(null)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">
+                Отмена
+              </button>
+              <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700">
+                Назначить
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

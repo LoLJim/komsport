@@ -706,3 +706,12 @@ export const updateSport = async (id, data) => {
 export const deleteSport = async (id) => {
   return apiRequest(`/admin/sports/${id}`, { method: 'DELETE' });
 };
+
+
+/**
+ * Назначить участника тренером
+ * @param {Object} data - { sportId, organization, experience }
+ */
+export const makeTrainer = async (userId, data) => {
+  return apiRequest(`/admin/users/${userId}/make-trainer`, { method: 'POST', body: JSON.stringify(data) });
+};

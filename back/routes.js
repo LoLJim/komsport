@@ -3360,6 +3360,36 @@ router.put('/admin/users/:id/make-judge', async (req, res) => {
     }
 });
 
+router.post('/admin/users/:id/make-trainer', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Назначить участника тренером'
+    try {
+        const user = await Пользователь.findByPk(req.params.id);
+        if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+        if (user.Роль !== 'Участник') return res.status(400).json({ error: 'Тренером можно назначить только участника' });
+        if (user.Статус_пользователя !== 'Активен') return res.status(400).json({ error: 'Учетная запись заблокирована' });
+
+        const fields = await staffFields(req.body, 'Тренер');
+
+        await sequelize.transaction(async (t) => {
+            // Запись участника остается: история выступлений сохраняется
+            const existing = await Тренер.findOne({ where: { id_Пользователя: user.id_Пользователя }, transaction: t });
+            if (existing) {
+                await existing.update({ ...fields, Дата_посл_изменения_профиля: todayISO() }, { transaction: t });
+            } else {
+                await Тренер.create({ id_Пользователя: user.id_Пользователя, Дата_регистрации: todayISO(), ...fields }, { transaction: t });
+            }
+            await user.update({ Роль: 'Тренер' }, { transaction: t });
+        });
+
+        // Новая роль начнет действовать при следующем входе
+        await destroyUserSessions(user.id_Пользователя);
+
+        res.json({ message: `${user.Фамилия} ${user.Имя} назначен тренером. Команды назначаются во вкладке «Команды».` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
 
 router.put('/admin/users/:id/rank', async (req, res) => {
     //  #swagger.tags = ['Admin']
