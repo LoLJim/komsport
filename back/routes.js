@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
+const { SPORT_RANKS, JUDGE_CATEGORIES } = require('./constants');
 const { sendVerificationEmail, sendPasswordResetEmail } = require('./mailer');
 const { loadSetup, sideKeys, matchOutcome, parseResultValue, placeIntoNext, generateBracket, recalculate } = require('./scoring');
 const { singleImage, removeImage, replaceImage, clearImage } = require('./upload');
@@ -542,6 +543,89 @@ const assertReportAccess = async (req) => {
     return competition;
 };
 
+
+// --- Справочники, персонал, расписание ---
+
+// Количество записей по полю: { значение: число }
+const countBy = async (model, field) => {
+    const rows = await model.findAll({
+        attributes: [field, [sequelize.literal('COUNT(*)'), 'cnt']],
+        where: { [field]: { [Op.ne]: null } },
+        group: [field],
+        raw: true
+    });
+    return Object.fromEntries(rows.map(r => [r[field], Number(r.cnt)]));
+};
+
+// Необязательное целое число в диапазоне (пусто — null)
+const optionalInt = (value, { min = 0, max = 100, label }) => {
+    if (value === '' || value == null) return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < min || n > max) throw httpError(400, `${label}: целое число от ${min} до ${max}`);
+    return n;
+};
+
+const resolveSportId = async (value) => {
+    if (value === '' || value == null) return null;
+    const sport = await Вид_спорта.findByPk(Number(value));
+    if (!sport) throw httpError(400, 'Вид спорта не найден');
+    return sport.id_Вида_Спорта;
+};
+
+const validateJudgeCategory = (value) => {
+    if (!value) return null;
+    if (!JUDGE_CATEGORIES.includes(value)) throw httpError(400, 'Недопустимая судейская категория');
+    return value;
+};
+
+// Поля судьи или тренера из формы. Неуказанные поля пропускаются (для изменения)
+const staffFields = async (body, role) => {
+    const fields = {};
+    if (body.sportId !== undefined) fields.id_Вида_Спорта = await resolveSportId(body.sportId);
+    if (body.experience !== undefined) fields.Стаж_лет = optionalInt(body.experience, { max: 80, label: 'Стаж' });
+    if (body.organization !== undefined) {
+        fields[role === 'Судья' ? 'Организация' : 'Спортивная_организация'] = String(body.organization || '').trim() || null;
+    }
+    if (role === 'Судья' && body.category !== undefined) fields.Категория_судьи = validateJudgeCategory(body.category);
+    return fields;
+};
+
+// Уникальный логин из email: ivan, ivan1, ivan2...
+const uniqueLogin = async (email, transaction) => {
+    const base = email.split('@')[0].replace(/[^a-zA-Z0-9_.-]/g, '') || 'user';
+    let login = base;
+    for (let n = 1; await Пользователь.findOne({ where: { Логин: login }, transaction }); n++) login = `${base}${n}`;
+    return login;
+};
+
+// После снятия роли: возвращаем другую роль пользователя или удаляем учетную запись, если ролей не осталось
+const demoteOrDeleteUser = async (userId, transaction) => {
+    const user = await Пользователь.findByPk(userId, { transaction });
+    if (!user) return { deleted: true, avatar: null };
+    const where = { where: { id_Пользователя: userId }, transaction };
+    const [participant, trainer, judge] = await Promise.all([Участник.findOne(where), Тренер.findOne(where), Судья.findOne(where)]);
+    const role = participant ? 'Участник' : trainer ? 'Тренер' : judge ? 'Судья' : null;
+    if (role) {
+        await user.update({ Роль: role }, { transaction });
+        return { deleted: false, role };
+    }
+    await user.destroy({ transaction });
+    return { deleted: true, avatar: user.Аватар };
+};
+
+// Сессии пользователя после смены роли больше не нужны, фото удаленного — тоже
+const afterRoleRemoved = async (userId, result) => {
+    await destroyUserSessions(userId);
+    if (result.deleted) await removeImage(result.avatar);
+};
+
+// Дата и время матча в строку для сравнения: "2027-04-12T09:30"
+const stamp = (date, time) => (date ? `${String(date).slice(0, 10)}T${(time || '00:00').slice(0, 5)}` : null);
+// "2027-04-12T09:30" -> "12.04.2027 09:30"
+const formatStamp = (value) => {
+    const [date, time] = value.split('T');
+    return `${date.split('-').reverse().join('.')} ${time}`;
+};
 
 
 // =====================================================================
@@ -1351,9 +1435,26 @@ router.put('/admin/tournaments/:id', async (req, res) => {
         if (!tournament) return res.status(404).json({ error: 'Турнир не найден' });
 
         // Обновляются только переданные поля
-        await tournament.update(toTournamentFields(req.body));
+        const fields = toTournamentFields(req.body);
 
-        res.json({ message: 'Турнир обновлен', tournament });
+        // Новое начало не может быть позже уже назначенных матчей
+        const newStart = stamp(
+            fields.Дата_проведения !== undefined ? fields.Дата_проведения : tournament.Дата_проведения,
+            fields.Время_проведения !== undefined ? fields.Время_проведения : tournament.Время_проведения
+        );
+        const pending = await Матч.findAll({
+            where: { id_Соревнования: tournament.id_Соревнования, Статус: 'Ожидает', Дата: { [Op.ne]: null } },
+            attributes: ['Дата', 'Время']
+        });
+        const earliest = pending.map(m => stamp(m.Дата, m.Время)).sort()[0];
+        if (newStart && earliest && earliest < newStart) {
+            return res.status(400).json({
+                error: `Есть матчи раньше нового начала (первый — ${formatStamp(earliest)}). Сначала перенесите их в расписании.`
+            });
+        }
+
+        // Обновляются только переданные поля
+        await tournament.update(fields);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -1694,6 +1795,98 @@ router.delete('/admin/tournaments/:id/image', async (req, res) => {
 });
 
 
+// =====================================================================
+// 7.3. АДМИН: РАСПИСАНИЕ МАТЧЕЙ
+// =====================================================================
+
+router.put('/admin/tournaments/:id/schedule', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить дату и время матчей'
+    //  #swagger.description = 'matches: [{ id, date: "YYYY-MM-DD", time: "HH:MM" }]. Не раньше начала соревнования и не раньше предыдущего этапа.'
+    try {
+        const items = Array.isArray(req.body.matches) ? req.body.matches : [];
+        if (!items.length) return res.status(400).json({ error: 'Нет изменений' });
+
+        const result = await sequelize.transaction(async (t) => {
+            const competition = await Соревнование.findByPk(req.params.id, { transaction: t });
+            if (!competition) throw httpError(404, 'Соревнование не найдено');
+            if (['Завершен', 'Отменен'].includes(competition.Статус)) {
+                throw httpError(400, 'Расписание завершенного или отмененного соревнования менять нельзя');
+            }
+            const start = stamp(competition.Дата_проведения, competition.Время_проведения);
+
+            const matches = await Матч.findAll({
+                where: { id_Соревнования: competition.id_Соревнования },
+                include: [{ model: Турнирная_Сетка, attributes: ['Название_этапа'] }],
+                transaction: t
+            });
+            const byId = new Map(matches.map(m => [m.id_Матча, m]));
+            const label = (m) => `«${m.Турнирная_Сетка?.Название_этапа || 'Этап'}, матч ${m.Номер_в_этапе || m.id_Матча}»`;
+
+            // Новое расписание поверх текущего
+            const planned = new Map(matches.map(m => [m.id_Матча, stamp(m.Дата, m.Время)]));
+            const changed = [];
+
+            for (const item of items) {
+                const m = byId.get(Number(item.id));
+                if (!m) throw httpError(400, 'Матч не относится к этому соревнованию');
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(item.date || '') || !/^\d{2}:\d{2}$/.test(item.time || '')) {
+                    throw httpError(400, `${label(m)}: укажите дату и время`);
+                }
+                const value = stamp(item.date, item.time);
+                if (value === planned.get(m.id_Матча)) continue;
+                if (m.Статус !== 'Ожидает') {
+                    throw httpError(400, `${label(m)}: матч уже ${m.Статус === 'Идет' ? 'идет' : 'сыгран'}, время менять нельзя`);
+                }
+                if (start && value < start) {
+                    throw httpError(400, `${label(m)}: не раньше начала соревнования (${formatStamp(start)})`);
+                }
+                planned.set(m.id_Матча, value);
+                changed.push({ m, date: item.date, time: item.time });
+            }
+            if (!changed.length) return { count: 0, warnings: [] };
+
+            // Следующий этап не раньше матчей, из которых в него выходят
+            const changedIds = new Set(changed.map(c => c.m.id_Матча));
+            for (const m of matches) {
+                const next = m.id_Следующего_Матча ? byId.get(m.id_Следующего_Матча) : null;
+                if (!next || !(changedIds.has(m.id_Матча) || changedIds.has(next.id_Матча))) continue;
+                const before = planned.get(m.id_Матча);
+                const after = planned.get(next.id_Матча);
+                if (before && after && after < before) {
+                    throw httpError(400, `${label(next)} (${formatStamp(after)}) не может начинаться раньше, чем ${label(m)} (${formatStamp(before)})`);
+                }
+            }
+
+            for (const c of changed) {
+                await c.m.update({ Дата: c.date, Время: c.time }, { transaction: t });
+            }
+
+            // Пересечения у одного судьи — только предупреждение (могут быть разные площадки)
+            const slots = new Map();
+            for (const m of matches) {
+                const value = planned.get(m.id_Матча);
+                if (m.Статус === 'Завершен' || !m.id_Судьи || !value) continue;
+                const key = `${m.id_Судьи}|${value}`;
+                slots.set(key, (slots.get(key) || 0) + 1);
+            }
+            const overlaps = [...slots.values()].filter(n => n > 1).length;
+            const warnings = overlaps ? [`у судьи есть матчи в одно и то же время (${overlaps})`] : [];
+
+            return { count: changed.length, warnings };
+        });
+
+        res.json({
+            message: result.count ? `Расписание сохранено, изменено матчей: ${result.count}` : 'Изменений нет',
+            warnings: result.warnings
+        });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+
 
 // =====================================================================
 // 8. АДМИН: СПИСКИ ПОЛЬЗОВАТЕЛЕЙ, СУДЕЙ, КОМАНД
@@ -1715,26 +1908,7 @@ router.get('/admin/users', async (req, res) => {
 });
 
 
-router.get('/admin/judges', async (req, res) => {
-    //  #swagger.tags = ['Admin']
-    //  #swagger.summary = 'Список всех судей'
-    try {
-        const judges = await Судья.findAll({
-            include: [{ model: Пользователь, attributes: ['Фамилия', 'Имя'] }]
-        });
-        // Форматируем для удобства фронтенда
-        const formatted = judges.map(j => ({
-            id: j.id_Судьи,
-            name: j.Пользователь ? `${j.Пользователь.Фамилия} ${j.Пользователь.Имя}` : 'Неизвестно',
-            category: j.Категория_судьи || 'Не указана',
-            experience: j.Стаж_лет ? `${j.Стаж_лет} лет` : 'Не указан',
-            restrictions: 'Нет'
-        }));
-        res.json(formatted);
-    } catch (error) {
-        res.status(500).json({ error: error.message });
-    }
-});
+
 
 router.get('/teams', async (req, res) => {
     //  #swagger.tags = ['Teams']
@@ -2072,27 +2246,7 @@ router.get('/admin/teams', async (req, res) => {
     }
 });
 
-router.get('/admin/trainers', async (req, res) => {
-    //  #swagger.tags = ['Admin']
-    //  #swagger.summary = 'Активные тренеры (для назначения команде)'
-    try {
-        const trainers = await Тренер.findAll({
-            include: [
-                { model: Пользователь, attributes: ['Фамилия', 'Имя'], where: { Статус_пользователя: 'Активен' } },
-                { model: Вид_спорта, attributes: ['Название_вида'] }
-            ],
-            order: [[Пользователь, 'Фамилия', 'ASC']]
-        });
-        res.json(trainers.map(t => ({
-            id: t.id_Тренера,
-            name: `${t.Пользователь.Фамилия} ${t.Пользователь.Имя}`,
-            sport: t.Вид_спорта?.Название_вида || null,
-            organization: t.Спортивная_организация || null
-        })));
-    } catch (error) {
-        sendError(res, error);
-    }
-});
+
 
 router.post('/admin/teams', async (req, res) => {
     //  #swagger.tags = ['Admin']
@@ -2157,6 +2311,342 @@ router.delete('/admin/teams/:id', async (req, res) => {
         sendError(res, error);
     }
 });
+
+// =====================================================================
+// 8.3. АДМИН: СУДЬИ И ТРЕНЕРЫ
+// =====================================================================
+
+router.post('/admin/staff', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Создать учетную запись судьи или тренера'
+    try {
+        const { role, password } = req.body;
+        if (!['Судья', 'Тренер'].includes(role)) return res.status(400).json({ error: 'Роль: Судья или Тренер' });
+
+        const firstName = String(req.body.firstName || '').trim();
+        const lastName = String(req.body.lastName || '').trim();
+        const email = normalizeEmail(req.body.email);
+        if (!firstName || !lastName) return res.status(400).json({ error: 'Укажите имя и фамилию' });
+        if (!isValidEmail(email)) return res.status(400).json({ error: 'Некорректный email' });
+        const passwordError = validatePassword(password, email);
+        if (passwordError) return res.status(400).json({ error: passwordError });
+        if (await Пользователь.findOne({ where: { Email: email } })) {
+            return res.status(409).json({ error: 'Пользователь с таким email уже существует. Назначьте его через вкладку «Пользователи».' });
+        }
+
+        const fields = await staffFields(req.body, role);
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        await sequelize.transaction(async (t) => {
+            const user = await Пользователь.create({
+                Логин: await uniqueLogin(email, t),
+                Пароль: passwordHash,
+                Фамилия: lastName,
+                Имя: firstName,
+                Email: email,
+                Email_Подтвержден: true, // учетную запись создал администратор
+                Роль: role
+            }, { transaction: t });
+
+            if (role === 'Судья') {
+                await Судья.create({ id_Пользователя: user.id_Пользователя, ...fields }, { transaction: t });
+            } else {
+                await Тренер.create({ id_Пользователя: user.id_Пользователя, Дата_регистрации: todayISO(), ...fields }, { transaction: t });
+            }
+        });
+
+        res.status(201).json({ message: `${role === 'Судья' ? 'Судья' : 'Тренер'} ${lastName} ${firstName} добавлен. Сообщите ему email и пароль для входа.` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/admin/judges', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Список судей'
+    try {
+        const judges = await Судья.findAll({
+            include: [
+                { model: Пользователь, attributes: ['Фамилия', 'Имя', 'Email', 'Статус_пользователя'] },
+                { model: Вид_спорта, attributes: ['Название_вида'] }
+            ],
+            order: [[Пользователь, 'Фамилия', 'ASC']]
+        });
+        const [matchCounts, competitionCounts] = await Promise.all([countBy(Матч, 'id_Судьи'), countBy(Соревнование, 'id_Судьи')]);
+
+        res.json(judges.map(j => ({
+            id: j.id_Судьи,
+            userId: j.id_Пользователя,
+            name: j.Пользователь ? `${j.Пользователь.Фамилия} ${j.Пользователь.Имя}` : 'Неизвестно',
+            email: j.Пользователь?.Email || '',
+            active: j.Пользователь?.Статус_пользователя === 'Активен',
+            sportId: j.id_Вида_Спорта,
+            sport: j.Вид_спорта?.Название_вида || null,
+            category: j.Категория_судьи || 'Не указана', // для старых экранов
+            categoryValue: j.Категория_судьи || '',
+            experienceYears: j.Стаж_лет,
+            experience: j.Стаж_лет ? `${j.Стаж_лет} лет` : 'Не указан',
+            organization: j.Организация || '',
+            competitions: competitionCounts[j.id_Судьи] || 0,
+            matches: matchCounts[j.id_Судьи] || 0
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/judges/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить вид спорта, категорию, стаж, организацию судьи'
+    try {
+        const judge = await Судья.findByPk(req.params.id);
+        if (!judge) return res.status(404).json({ error: 'Судья не найден' });
+        await judge.update(await staffFields(req.body, 'Судья'));
+        res.json({ message: 'Данные судьи сохранены' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/judges/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Снять роль судьи (без назначений)'
+    try {
+        const judge = await Судья.findByPk(req.params.id);
+        if (!judge) return res.status(404).json({ error: 'Судья не найден' });
+
+        const where = { where: { id_Судьи: judge.id_Судьи } };
+        const [competitions, matches] = await Promise.all([Соревнование.count(where), Матч.count(where)]);
+        if (competitions || matches) {
+            return res.status(409).json({
+                error: `Судья назначен на соревнования (${competitions}) и матчи (${matches}). Снятие роли стерло бы его из протоколов: переназначьте их или заблокируйте учетную запись во вкладке «Пользователи».`
+            });
+        }
+
+        const userId = judge.id_Пользователя;
+        const result = await sequelize.transaction(async (t) => {
+            await judge.destroy({ transaction: t });
+            return demoteOrDeleteUser(userId, t);
+        });
+        await afterRoleRemoved(userId, result);
+
+        res.json({ message: result.deleted ? 'Судья удален вместе с учетной записью' : `Роль судьи снята, пользователь снова: ${result.role.toLowerCase()}` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/admin/trainers', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Активные тренеры'
+    try {
+        const trainers = await Тренер.findAll({
+            include: [
+                { model: Пользователь, attributes: ['Фамилия', 'Имя', 'Email'], where: { Статус_пользователя: 'Активен' } },
+                { model: Вид_спорта, attributes: ['Название_вида'] }
+            ],
+            order: [[Пользователь, 'Фамилия', 'ASC']]
+        });
+        const teamCounts = await countBy(Команда, 'id_Тренера');
+
+        res.json(trainers.map(t => ({
+            id: t.id_Тренера,
+            userId: t.id_Пользователя,
+            name: `${t.Пользователь.Фамилия} ${t.Пользователь.Имя}`,
+            email: t.Пользователь.Email,
+            sportId: t.id_Вида_Спорта,
+            sport: t.Вид_спорта?.Название_вида || null,
+            organization: t.Спортивная_организация || '',
+            experienceYears: t.Стаж_лет,
+            teamsCount: teamCounts[t.id_Тренера] || 0
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/trainers/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить вид спорта, стаж, организацию тренера'
+    try {
+        const trainer = await Тренер.findByPk(req.params.id);
+        if (!trainer) return res.status(404).json({ error: 'Тренер не найден' });
+
+        const fields = await staffFields(req.body, 'Тренер');
+        await trainer.update({ ...fields, Дата_посл_изменения_профиля: todayISO() });
+
+        let message = 'Данные тренера сохранены';
+        if (fields.id_Вида_Спорта) {
+            const otherSport = await Команда.count({
+                where: { id_Тренера: trainer.id_Тренера, id_Вида_Спорта: { [Op.ne]: fields.id_Вида_Спорта } }
+            });
+            if (otherSport) message += `. Команд по другому виду спорта: ${otherSport} — при необходимости назначьте им другого тренера`;
+        }
+        res.json({ message });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/trainers/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Снять роль тренера (команды останутся без тренера)'
+    try {
+        const trainer = await Тренер.findByPk(req.params.id);
+        if (!trainer) return res.status(404).json({ error: 'Тренер не найден' });
+
+        const teams = await Команда.count({ where: { id_Тренера: trainer.id_Тренера } });
+        const userId = trainer.id_Пользователя;
+        // Команды и ученики остаются без тренера: ON DELETE SET NULL
+        const result = await sequelize.transaction(async (t) => {
+            await trainer.destroy({ transaction: t });
+            return demoteOrDeleteUser(userId, t);
+        });
+        await afterRoleRemoved(userId, result);
+
+        const base = result.deleted ? 'Тренер удален вместе с учетной записью' : `Роль тренера снята, пользователь снова: ${result.role.toLowerCase()}`;
+        res.json({ message: teams ? `${base}. Команд без тренера: ${teams}` : base });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
+// =====================================================================
+// 8.4. АДМИН: ВИДЫ СПОРТА
+// =====================================================================
+
+const validateSportName = async (rawName, exceptId = null) => {
+    const name = String(rawName || '').trim();
+    if (!name) throw httpError(400, 'Укажите название вида спорта');
+    if (name.length > 100) throw httpError(400, 'Название не длиннее 100 символов');
+    const conditions = [sequelize.where(sequelize.fn('lower', sequelize.col('Название_вида')), name.toLowerCase())];
+    if (exceptId) conditions.push({ id_Вида_Спорта: { [Op.ne]: exceptId } });
+    if (await Вид_спорта.findOne({ where: { [Op.and]: conditions } })) throw httpError(409, 'Такой вид спорта уже есть');
+    return name;
+};
+
+const resolveTemplateId = async (value) => {
+    const template = value ? await Шаблон_Таблиц.findByPk(Number(value)) : null;
+    if (!template) throw httpError(400, 'Выберите систему проведения');
+    return template.id_Шаблона;
+};
+
+router.get('/admin/templates', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Системы проведения (шаблоны таблиц)'
+    try {
+        const templates = await Шаблон_Таблиц.findAll({ order: [['id_Шаблона', 'ASC']] });
+        res.json(templates.map(t => ({
+            id: t.id_Шаблона,
+            name: t.Название,
+            system: t.Система,
+            resultType: t.Тип_результата,
+            lowerIsBetter: t.Лучше_меньше
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.get('/admin/sports', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Виды спорта с системой проведения и использованием'
+    try {
+        const field = 'id_Вида_Спорта';
+        const [sports, competitions, teams, judges, trainers, participants] = await Promise.all([
+            Вид_спорта.findAll({ include: [Шаблон_Таблиц], order: [['Название_вида', 'ASC']] }),
+            countBy(Соревнование, field), countBy(Команда, field), countBy(Судья, field),
+            countBy(Тренер, field), countBy(Участник, field)
+        ]);
+
+        res.json(sports.map(s => ({
+            id: s.id_Вида_Спорта,
+            name: s.Название_вида,
+            description: s.Описание_вида || '',
+            templateId: s.id_Шаблона,
+            templateName: s.Шаблон_Таблиц?.Название || null,
+            system: s.Шаблон_Таблиц?.Система || null,
+            usage: {
+                competitions: competitions[s.id_Вида_Спорта] || 0,
+                teams: teams[s.id_Вида_Спорта] || 0,
+                judges: judges[s.id_Вида_Спорта] || 0,
+                trainers: trainers[s.id_Вида_Спорта] || 0,
+                participants: participants[s.id_Вида_Спорта] || 0
+            }
+        })));
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.post('/admin/sports', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Добавить вид спорта'
+    try {
+        const sport = await Вид_спорта.create({
+            Название_вида: await validateSportName(req.body.name),
+            Описание_вида: String(req.body.description || '').trim() || null,
+            id_Шаблона: await resolveTemplateId(req.body.templateId)
+        });
+        res.status(201).json({ message: `Вид спорта «${sport.Название_вида}» добавлен` });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.put('/admin/sports/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Изменить вид спорта'
+    try {
+        const sport = await Вид_спорта.findByPk(req.params.id);
+        if (!sport) return res.status(404).json({ error: 'Вид спорта не найден' });
+
+        const updates = {};
+        if (req.body.name !== undefined) updates.Название_вида = await validateSportName(req.body.name, sport.id_Вида_Спорта);
+        if (req.body.description !== undefined) updates.Описание_вида = String(req.body.description || '').trim() || null;
+        if (req.body.templateId !== undefined) {
+            const templateId = await resolveTemplateId(req.body.templateId);
+            if (templateId !== sport.id_Шаблона) {
+                // Смена системы пересчитала бы уже проведенные соревнования по другим правилам
+                const used = await Соревнование.count({ where: { id_Вида_Спорта: sport.id_Вида_Спорта } });
+                if (used) throw httpError(409, `По этому виду спорта уже есть соревнования (${used}): систему проведения менять нельзя`);
+                updates.id_Шаблона = templateId;
+            }
+        }
+
+        await sport.update(updates);
+        res.json({ message: 'Вид спорта сохранен' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+router.delete('/admin/sports/:id', async (req, res) => {
+    //  #swagger.tags = ['Admin']
+    //  #swagger.summary = 'Удалить неиспользуемый вид спорта'
+    try {
+        const sport = await Вид_спорта.findByPk(req.params.id);
+        if (!sport) return res.status(404).json({ error: 'Вид спорта не найден' });
+
+        const where = { where: { id_Вида_Спорта: sport.id_Вида_Спорта } };
+        const [competitions, teams, judges, trainers, participants] = await Promise.all([
+            Соревнование.count(where), Команда.count(where), Судья.count(where), Тренер.count(where), Участник.count(where)
+        ]);
+        const used = [
+            competitions && `соревнований: ${competitions}`, teams && `команд: ${teams}`,
+            judges && `судей: ${judges}`, trainers && `тренеров: ${trainers}`, participants && `участников: ${participants}`
+        ].filter(Boolean);
+        if (used.length) return res.status(409).json({ error: `Вид спорта используется (${used.join(', ')}). Удалить нельзя.` });
+
+        await sport.destroy();
+        res.json({ message: 'Вид спорта удален' });
+    } catch (error) {
+        sendError(res, error);
+    }
+});
+
+
 
 // =====================================================================
 // 9. ПОЛЬЗОВАТЕЛЬ: ОБНОВЛЕНИЕ ПРОФИЛЯ

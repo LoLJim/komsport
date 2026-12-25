@@ -5,4 +5,7 @@ const SPORT_RANKS = [
     'КМС', 'МС', 'МСМК', 'ЗМС'
 ];
 
-module.exports = { SPORT_RANKS };
+// Судейские категории (ЕВСК). Должны совпадать с front/src/utils/constants.js
+const JUDGE_CATEGORIES = ['Высшая', 'Первая', 'Вторая', 'Третья', 'Юный судья'];
+
+module.exports = { SPORT_RANKS, JUDGE_CATEGORIES };

@@ -14,9 +14,12 @@ import CabinetMobileNav from '../components/CabinetMobileNav';
 import AdminTeams from '../components/AdminTeams';
 import { useConfirm } from '../context/ConfirmContext';
 import { validateImageFile, MAX_IMAGE_MB } from '../utils/uploadUtils';
-import { SPORT_RANKS } from '../utils/constants';
 import Avatar from '../components/Avatar';
 import { uploadUrl } from '../utils/uploadUtils';
+import AdminStaff from '../components/AdminStaff';
+import AdminSports from '../components/AdminSports';
+import { SPORT_RANKS, JUDGE_CATEGORIES } from '../utils/constants';
+
 
 
 
@@ -142,9 +145,6 @@ export default function AdminPanel() {
           showToast('Ошибка: ' + err.message, 'error');
       }
   };
-
-
-  const JUDGE_CATEGORIES = ['Всероссийская', 'Первая', 'Вторая', 'Третья', 'Юный судья'];
 
   const openMakeJudge = (user) => {
       setJudgeForm({ sportId: '', category: '' });
@@ -323,9 +323,12 @@ export default function AdminPanel() {
     { id: 'tournaments', label: 'Турниры', icon: '🏆' },
     { id: 'users', label: 'Пользователи', icon: '👥' },
     { id: 'judges', label: 'Судьи', icon: '⚖️' },
+    { id: 'trainers', label: 'Тренеры', icon: '🎽' },
     { id: 'teams', label: 'Команды', icon: '🛡️' },
+    { id: 'sports', label: 'Виды спорта', icon: '🏅' },
     { id: 'settings', label: 'Настройки', icon: '⚙️' },
   ];
+
 
   if (!accessChecked) {
     return <div className="flex items-center justify-center min-h-screen text-gray-500">Проверка доступа...</div>;
@@ -535,22 +538,24 @@ export default function AdminPanel() {
           {activeTab === 'judges' && (
             <div>
               <h1 className="text-2xl font-bold text-gray-900 mb-6">Судьи</h1>
-              <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
-                <table className="w-full text-left border-collapse">
-                  <thead><tr className="border-b text-sm text-gray-500"><th className="pb-3">Имя</th><th className="pb-3">Категория</th><th className="pb-3">Стаж</th></tr></thead>
-                  <tbody>
-                    {judgesList.map((j) => (
-                      <tr key={j.id} className="border-b hover:bg-gray-50">
-                        <td className="py-4 font-medium text-gray-900">{j.name}</td>
-                        <td className="py-4 text-sm text-gray-600">{j.category}</td>
-                        <td className="py-4 text-sm text-gray-600">{j.experience}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <AdminStaff role="Судья" sports={sportsList} onChanged={fetchAllData} />
             </div>
           )}
+
+          {activeTab === 'trainers' && (
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900 mb-6">Тренеры</h1>
+              <AdminStaff role="Тренер" sports={sportsList} onChanged={fetchAllData} />
+            </div>
+          )}
+
+          {activeTab === 'sports' && (
+            <div>
+              <h1 className="text-2xl font-bold text-gray-900 mb-6">Виды спорта</h1>
+              <AdminSports onChanged={fetchAllData} />
+            </div>
+          )}
+
 
           {activeTab === 'teams' && (
             <div>
@@ -663,7 +668,7 @@ export default function AdminPanel() {
                   <label className="block mb-1 text-sm font-medium text-gray-700">Главный судья</label>
                   <select name="judgeId" defaultValue={editingTournament?.judgeId || ''} className="w-full px-3 py-2 border rounded-lg bg-white">
                     <option value="">Не назначен</option>
-                    {judgesList.map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
+                    {judgesList.filter(j => j.active !== false).map(j => <option key={j.id} value={j.id}>{j.name}</option>)}
                   </select>
                 </div>
               </div>

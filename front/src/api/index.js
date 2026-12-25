@@ -646,3 +646,63 @@ export const getAiStatus = async () => {
 export const generateDescription = async (data) => {
   return apiRequest('/admin/ai/description', { method: 'POST', body: JSON.stringify(data) });
 };
+
+
+// =====================================================================
+// 13. АДМИН: РАСПИСАНИЕ, ПЕРСОНАЛ, ВИДЫ СПОРТА
+// =====================================================================
+
+/**
+ * @param {Array<{id: number, date: string, time: string}>} matches
+ * @returns {Promise<Object>} { message, warnings }
+ */
+export const saveMatchSchedule = async (tournamentId, matches) => {
+  return apiRequest(`/admin/tournaments/${tournamentId}/schedule`, { method: 'PUT', body: JSON.stringify({ matches }) });
+};
+
+/**
+ * Создать судью или тренера
+ * @param {Object} data - { role, firstName, lastName, email, password, sportId, experience, organization, category? }
+ */
+export const createStaff = async (data) => {
+  return apiRequest('/admin/staff', { method: 'POST', body: JSON.stringify(data) });
+};
+
+export const updateJudge = async (id, data) => {
+  return apiRequest(`/admin/judges/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+};
+
+export const deleteJudge = async (id) => {
+  return apiRequest(`/admin/judges/${id}`, { method: 'DELETE' });
+};
+
+export const updateTrainer = async (id, data) => {
+  return apiRequest(`/admin/trainers/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+};
+
+export const deleteTrainer = async (id) => {
+  return apiRequest(`/admin/trainers/${id}`, { method: 'DELETE' });
+};
+
+export const getAdminSports = async () => {
+  return apiRequest('/admin/sports', { method: 'GET' });
+};
+
+export const getTemplates = async () => {
+  return apiRequest('/admin/templates', { method: 'GET' });
+};
+
+/**
+ * @param {Object} data - { name, templateId, description }
+ */
+export const createSport = async (data) => {
+  return apiRequest('/admin/sports', { method: 'POST', body: JSON.stringify(data) });
+};
+
+export const updateSport = async (id, data) => {
+  return apiRequest(`/admin/sports/${id}`, { method: 'PUT', body: JSON.stringify(data) });
+};
+
+export const deleteSport = async (id) => {
+  return apiRequest(`/admin/sports/${id}`, { method: 'DELETE' });
+};

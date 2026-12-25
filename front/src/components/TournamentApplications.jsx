@@ -8,6 +8,7 @@ import { useToast } from '../context/ToastContext';
 import { formatDate, getApplicationStatusColor, describeCategory } from '../utils/eventUtils';
 import CompetitionControl from './CompetitionControl';
 import { useConfirm } from '../context/ConfirmContext';
+import MatchSchedule from './MatchSchedule';
 
 const emptyCategory = { name: '', gender: '', ageFrom: '', ageTo: '', weightFrom: '', weightTo: '', disability: '' };
 const DISABILITY_OPTIONS = ['I группа', 'II группа', 'III группа'];
@@ -107,7 +108,13 @@ export default function TournamentApplications({ tournamentId, onBack, onChanged
         <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-blue-50 text-blue-600">{data.tournament.status}</span>
       </div>
       
-      <CompetitionControl tournamentId={tournamentId} refreshKey={version} onChanged={onChanged} />
+      <CompetitionControl
+        tournamentId={tournamentId}
+        refreshKey={version}
+        onChanged={() => { setVersion(v => v + 1); if (onChanged) onChanged(); }}
+      />
+      <MatchSchedule tournamentId={tournamentId} refreshKey={version} />
+
 
       {/* --- КАТЕГОРИИ (только для индивидуальных соревнований) --- */}
       {!isTeam && (
