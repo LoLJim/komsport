@@ -8,7 +8,6 @@ const { loadSetup, sideKeys, matchOutcome, parseResultValue, placeIntoNext, gene
 const { singleImage, removeImage, replaceImage, clearImage } = require('./upload');
 const { requireAuth, requireRole, requireSelfOrAdmin } = require('./middleware/auth');
 const { buildProtocolPdf, buildDiplomaPdf, buildResultsXlsx, buildApplicationsXlsx, safeFileName } = require('./reports');
-const { SPORT_RANKS } = require('./constants');
 const { isAiAvailable, generateDescription } = require('./ai');
 
 
