@@ -512,14 +512,6 @@ export default function AdminPanel() {
                                           >
                                           {u.status === 'Заблокирован' ? 'Разблокировать' : 'Заблокировать'}
                                           </button>
-                                            {(u.role === 'Участник' || u.role === 'Тренер') && u.status === 'Активен' && (
-                                              <button
-                                                  onClick={() => openMakeJudge(u)}
-                                                  className="px-3 py-1 text-xs font-medium rounded mr-2 text-blue-600 bg-blue-50 hover:bg-blue-100"
-                                              >
-                                                  Назначить судьей
-                                              </button>
-                                          )}
                                           <button 
                                               onClick={() => handleDeleteUser(u.id)}
                                               className="px-3 py-1 text-xs font-medium text-red-600 bg-red-50 rounded hover:bg-red-100"
@@ -689,57 +681,6 @@ export default function AdminPanel() {
               </div>
             </form>
           </div>
-        </div>
-      )}
-
-      {judgeCandidate && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm" onClick={() => setJudgeCandidate(null)}>
-          <form
-            onSubmit={handleMakeJudge}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl p-6 w-full max-w-md shadow-xl space-y-4"
-          >
-            <div>
-              <h2 className="text-lg font-semibold text-gray-900">Назначить судьей</h2>
-              <p className="mt-1 text-sm text-gray-500">
-                {judgeCandidate.name} ({judgeCandidate.role.toLowerCase()}) получит кабинет судьи.
-                История выступлений и составы команд сохранятся, но личный кабинет участника или тренера станет недоступен.
-              </p>
-            </div>
-
-            <div>
-              <label className="block mb-1 text-sm font-medium text-gray-700">Вид спорта</label>
-              <select
-                value={judgeForm.sportId}
-                onChange={(e) => setJudgeForm(f => ({ ...f, sportId: e.target.value }))}
-                className="w-full px-3 py-2 border rounded-lg bg-white"
-              >
-                <option value="">Не указан</option>
-                {sportsList.map(s => <option key={s.id_Вида_Спорта} value={s.id_Вида_Спорта}>{s.Название_вида}</option>)}
-              </select>
-            </div>
-
-            <div>
-              <label className="block mb-1 text-sm font-medium text-gray-700">Судейская категория</label>
-              <select
-                value={judgeForm.category}
-                onChange={(e) => setJudgeForm(f => ({ ...f, category: e.target.value }))}
-                className="w-full px-3 py-2 border rounded-lg bg-white"
-              >
-                <option value="">Не указана</option>
-                {JUDGE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-
-            <div className="pt-2 flex justify-end gap-3">
-              <button type="button" onClick={() => setJudgeCandidate(null)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">
-                Отмена
-              </button>
-              <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700">
-                Назначить
-              </button>
-            </div>
-          </form>
         </div>
       )}
 
