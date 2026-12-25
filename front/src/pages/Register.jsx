@@ -8,7 +8,7 @@ import { validatePassword } from '../utils/passwordUtils';
 
 export default function Register() {
   const [formData, setFormData] = useState({
-    firstName: '', lastName: '', email: '', password: '', confirmPassword: '', role: 'Участник'
+    firstName: '', lastName: '', email: '', password: '', confirmPassword: ''
   });
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [error, setError] = useState(null);
@@ -33,8 +33,7 @@ export default function Register() {
         firstName: formData.firstName,
         lastName: formData.lastName,
         email: formData.email,
-        password: formData.password,
-        role: formData.role
+        password: formData.password
       });
       
       // Вход — только после подтверждения email
@@ -106,13 +105,6 @@ export default function Register() {
           {formData.confirmPassword && formData.password !== formData.confirmPassword && (
             <p className="-mt-2 text-xs text-red-600">Пароли не совпадают</p>
           )}
-          <div>
-            <label className="block mb-1.5 text-sm font-medium text-gray-700">Роль</label>
-            <select name="role" value={formData.role} onChange={handleChange} className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 appearance-none">
-              <option value="Участник">Участник</option>
-              <option value="Тренер">Тренер (Капитан команды)</option>
-            </select>
-          </div>
           <div className="flex items-start gap-3 mt-2">
             <input type="checkbox" id="terms" checked={agreeTerms} onChange={(e) => setAgreeTerms(e.target.checked)} className="mt-1 w-4 h-4 text-blue-600 rounded" />
             <label htmlFor="terms" className="text-xs text-gray-500 leading-relaxed cursor-pointer">Согласен с правилами использования системы и обработкой данных.</label>

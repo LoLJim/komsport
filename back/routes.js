@@ -687,7 +687,7 @@ router.post('/register', async (req, res) => {
     //  #swagger.tags = ['Auth']
     //  #swagger.summary = 'Регистрация (вход — после подтверждения email)'
     try {
-        const { firstName, lastName, password, role } = req.body;
+        const { firstName, lastName, password } = req.body;
         const email = normalizeEmail(req.body.email);
 
         // 0. Валидация
@@ -702,8 +702,7 @@ router.post('/register', async (req, res) => {
 
         // Самостоятельно можно зарегистрироваться только участником или тренером.
         // Судей и администраторов назначает администратор
-        const allowedRoles = ['Участник', 'Тренер'];
-        const safeRole = allowedRoles.includes(role) ? role : 'Участник';
+        const safeRole = 'Участник';
 
         const emailTaken = await Пользователь.findOne({ where: { Email: email } });
         if (emailTaken) {
@@ -734,8 +733,6 @@ router.post('/register', async (req, res) => {
 
             if (safeRole === 'Участник') {
                 await Участник.create({ id_Пользователя: createdUser.id_Пользователя }, { transaction: t });
-            } else if (safeRole === 'Тренер') {
-                await Тренер.create({ id_Пользователя: createdUser.id_Пользователя, Спортивная_организация: 'Не указана' }, { transaction: t });
             }
 
             const verifyToken = await createUserToken(createdUser.id_Пользователя, 'Подтверждение', VERIFY_TTL_MIN, t);
